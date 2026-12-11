@@ -1,0 +1,1934 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UMS HeatMap — Инструмент обследования: Составление расписания</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        [hidden] { display: none !important; }
+
+        :root {
+            --bg: #0d0f12;
+            --panel: #14171c;
+            --panel-2: #1a1e26;
+            --border: #2a303a;
+            --text: #e8edf2;
+            --muted: #8a96a6;
+            --accent: #d4a34a;
+            --low: #e85d5d;
+            --basic: #f0a84e;
+            --medium: #f5d742;
+            --high: #7cc47f;
+            --max: #2a7de1;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, system-ui, -apple-system, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+        }
+
+        /* ===== БОКОВАЯ ПАНЕЛЬ ===== */
+        .sidebar {
+            width: 280px;
+            background-color: var(--panel);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            flex-shrink: 0;
+        }
+        .logo {
+            padding: 18px 24px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .logo i { color: var(--accent); font-size: 1.5rem; }
+        .logo-text { display: flex; flex-direction: column; line-height: 1.1; }
+        .logo-text b { font-size: 1.15rem; letter-spacing: 1.5px; color: #fff; }
+        .logo-text span { font-size: 0.62rem; letter-spacing: 2.4px; color: var(--accent); text-transform: uppercase; }
+        .sidebar-content { flex: 1; overflow-y: auto; padding: 8px 0 16px; }
+        .sidebar-content::-webkit-scrollbar { width: 4px; }
+        .sidebar-content::-webkit-scrollbar-thumb { background: #3a414d; border-radius: 4px; }
+
+        .search-box { padding: 12px 20px 8px; position: relative; }
+        .search-box input {
+            width: 100%;
+            background-color: #1e222a;
+            border: 1px solid #2f3540;
+            border-radius: 8px;
+            padding: 10px 12px 10px 38px;
+            color: var(--text);
+            font-size: 0.85rem;
+            outline: none;
+            transition: border 0.2s;
+        }
+        .search-box input:focus { border-color: var(--accent); }
+        .search-box input::placeholder { color: #6c7888; }
+        .search-box i { position: absolute; left: 32px; top: 24px; color: #6c7888; font-size: 0.9rem; }
+
+        .nav-section { margin-bottom: 6px; }
+        .nav-header {
+            padding: 12px 24px 6px;
+            font-size: 0.68rem;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            color: #6c7888;
+            font-weight: 700;
+        }
+
+        .process-summary {
+            margin: 2px 20px 10px;
+            padding: 12px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #1e222a, #171b21);
+            border: 1px solid #2a303a;
+        }
+        .process-summary .ps-label { font-size: 0.66rem; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+        .process-summary .ps-value { font-size: 1.7rem; font-weight: 800; color: #fff; line-height: 1.2; }
+        .process-summary .ps-value small { font-size: 0.85rem; color: var(--accent); font-weight: 600; }
+        .process-summary .ps-bar { height: 6px; border-radius: 4px; background: #2a303a; margin-top: 8px; overflow: hidden; }
+        .process-summary .ps-bar span { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--basic), var(--high)); }
+
+        .nav-item {
+            display: flex;
+            align-items: center;
+            padding: 8px 24px;
+            color: #c1ccd9;
+            font-size: 0.84rem;
+            cursor: pointer;
+            transition: background 0.15s;
+            border-left: 3px solid transparent;
+            gap: 10px;
+        }
+        .nav-item:hover { background-color: #1e222a; }
+        .nav-item.active { background-color: #222831; border-left-color: var(--accent); color: #fff; }
+        .nav-item i { width: 16px; font-size: 0.82rem; color: #8a96a6; text-align: center; }
+        .nav-item .status-dot { width: 8px; height: 8px; border-radius: 50%; margin-left: auto; flex-shrink: 0; }
+
+        .status-dot.low { background: var(--low); }
+        .status-dot.basic { background: var(--basic); }
+        .status-dot.medium { background: var(--medium); }
+        .status-dot.high { background: var(--high); }
+        .status-dot.max { background: var(--max); }
+        .status-dot.none { background: #3a414d; }
+
+        .dept-toggle {
+            display: flex; align-items: center; gap: 10px;
+            padding: 7px 24px; font-size: 0.82rem; color: #c1ccd9; cursor: pointer;
+        }
+        .dept-toggle:hover { background: #1e222a; }
+        .dept-toggle input { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
+        .dept-toggle i { width: 16px; text-align: center; color: #8a96a6; font-size: 0.8rem; }
+
+        .level-filter {
+            display: flex; align-items: center; gap: 10px;
+            padding: 7px 24px; font-size: 0.82rem; color: #c1ccd9; cursor: pointer;
+            border-left: 3px solid transparent;
+        }
+        .level-filter:hover { background: #1e222a; }
+        .level-filter.active { background: #222831; border-left-color: var(--accent); color: #fff; }
+        .level-swatch { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+        .level-filter .count { margin-left: auto; font-size: 0.7rem; color: var(--muted); }
+
+        /* ===== ОСНОВНАЯ ОБЛАСТЬ ===== */
+        .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+
+        .topbar {
+            min-height: 56px;
+            background-color: var(--panel);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            padding: 8px 16px;
+            gap: 12px;
+            flex-shrink: 0;
+            flex-wrap: wrap;
+        }
+        .topbar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+        .topbar-title { font-size: 1rem; font-weight: 600; color: #fff; }
+        .topbar-title span { color: var(--accent); }
+        .topbar-checkbox {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 0.8rem; color: #a0adbb; cursor: pointer;
+        }
+        .topbar-checkbox input { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
+        .topbar-btn {
+            margin-left: auto;
+            background: #1e222a;
+            border: 1px solid #2f3540;
+            color: #c1ccd9;
+            padding: 7px 14px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.15s;
+        }
+        .topbar-btn:hover { background: #2a303a; color: #fff; }
+        .topbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+        .topbar-actions .topbar-btn { margin-left: 0; }
+        .topbar-btn.primary { background: var(--accent); border-color: transparent; color: #1a1205; font-weight: 700; }
+        .topbar-btn.primary:hover { background: #e6b65a; color: #1a1205; }
+        .mode-switch { display: flex; background: #1e222a; border: 1px solid #2f3540; border-radius: 8px; padding: 3px; gap: 2px; }
+        .mode-switch button {
+            border: none; background: transparent; color: #a0adbb; padding: 5px 9px;
+            border-radius: 6px; font-size: .76rem; font-weight: 600; cursor: pointer;
+            display: flex; align-items: center; gap: 6px; transition: all .15s; font-family: inherit;
+        }
+        .mode-switch button:hover { color: #fff; }
+        .mode-switch button.active { background: var(--accent); color: #1a1205; }
+
+        /* ===== KPI ===== */
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(140px, 1fr));
+            gap: 12px;
+            padding: 14px 16px 0;
+            flex-shrink: 0;
+        }
+        .kpi-card {
+            background: var(--panel-2);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 10px 14px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .kpi-icon {
+            width: 34px; height: 34px; border-radius: 9px;
+            display: flex; align-items: center; justify-content: center;
+            background: #222831; color: var(--accent); font-size: 0.95rem; flex-shrink: 0;
+        }
+        .kpi-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+        .kpi-text b { font-size: 1.25rem; color: #fff; font-weight: 800; }
+        .kpi-text span { font-size: 0.66rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* ===== КОНТЕЙНЕР ТЕПЛОВОЙ КАРТЫ ===== */
+        .heatmap-container {
+            flex: 1;
+            overflow: auto;
+            padding: 16px;
+            display: flex;
+            gap: 20px;
+            position: relative;
+        }
+        .heatmap-container::-webkit-scrollbar { width: 8px; height: 8px; }
+        .heatmap-container::-webkit-scrollbar-thumb { background: #2f3540; border-radius: 4px; }
+        .heatmap-container::-webkit-scrollbar-track { background: var(--bg); }
+
+        .heatmap-wrapper { display: flex; flex-direction: column; width: 100%; }
+
+        .col-headers {
+            display: grid;
+            gap: 6px;
+            margin-bottom: 6px;
+        }
+        .col-header {
+            background: var(--panel-2);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 10px 8px;
+            text-align: center;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: #c1ccd9;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            line-height: 1.2;
+            position: sticky;
+            top: 0;
+            z-index: 5;
+        }
+        .col-header i { font-size: 1.05rem; color: var(--accent); margin-bottom: 2px; }
+        .col-header .ch-sub { font-size: 0.6rem; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .4px; }
+        .col-header.corner { background: transparent; border: none; position: static; }
+
+        .heatmap-grid {
+            display: grid;
+            gap: 6px;
+            grid-auto-rows: minmax(112px, auto);
+        }
+
+        .row-header {
+            background: var(--panel-2);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 4px;
+            color: var(--text);
+            font-weight: 600;
+            font-size: 0.78rem;
+            line-height: 1.2;
+            cursor: pointer;
+        }
+        .row-header:hover { border-color: #3a414d; }
+        .row-header i { color: var(--accent); font-size: 0.95rem; margin-bottom: 2px; }
+        .row-header .row-sub { font-size: 0.62rem; color: var(--muted); font-weight: 400; text-transform: uppercase; letter-spacing: 0.5px; }
+        .row-header .row-avg { font-size: 0.64rem; color: #a0adbb; margin-top: 2px; }
+
+        .heat-cell {
+            border-radius: 6px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+            border: 1px solid rgba(255,255,255,0.06);
+            overflow: hidden;
+            min-height: 112px;
+        }
+        .heat-cell:hover {
+            border-color: #ffffffaa;
+            z-index: 10;
+            box-shadow: 0 0 0 2px #ffffff40, 0 8px 16px rgba(0,0,0,0.6);
+            transform: scale(1.03);
+        }
+        .heat-cell.selected {
+            border: 2px solid #fff;
+            box-shadow: 0 0 0 3px #ffffff60, 0 8px 20px rgba(0,0,0,0.8);
+            z-index: 15;
+            transform: scale(1.03);
+        }
+        .heat-cell.hl { outline: 2px solid #ffffff55; outline-offset: -2px; }
+        .heat-cell.is-dim { opacity: 0.16; filter: grayscale(0.6); }
+        .heat-cell.is-hidden { opacity: 0.06; pointer-events: none; }
+
+        .heat-cell .cell-title { font-weight: 700; font-size: 0.76rem; line-height: 1.2; word-break: break-word; }
+        .heat-cell .cell-value { font-size: 1.35rem; font-weight: 800; line-height: 1; margin: 4px 0; }
+        .heat-cell .cell-value.no-data { font-size: 0.9rem; font-weight: 700; }
+        .heat-cell .cell-sub { font-size: 0.62rem; opacity: 0.9; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; }
+        .heat-cell .cell-badge {
+            display: inline-block;
+            padding: 2px 7px;
+            border-radius: 4px;
+            font-size: 0.58rem;
+            font-weight: 700;
+            background: rgba(0,0,0,0.2);
+            margin-top: 4px;
+            align-self: flex-start;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .bg-low { background-color: var(--low); color: #1a0e0e; }
+        .bg-basic { background-color: var(--basic); color: #221a0e; }
+        .bg-medium { background-color: var(--medium); color: #1f1c0e; }
+        .bg-high { background-color: var(--high); color: #0e1a0e; }
+        .bg-max { background-color: var(--max); color: #fff; }
+        .bg-none { background-color: var(--panel-2); border: 1px dashed #3a414d; color: #8a96a6; cursor: pointer; }
+        .bg-none:hover { border-color: #4a525f; }
+
+        /* ===== ЛЕГЕНДА ===== */
+        .legend-bar {
+            position: fixed;
+            bottom: 18px;
+            left: 300px;
+            display: flex;
+            gap: 14px;
+            background: #14171ccc;
+            backdrop-filter: blur(8px);
+            padding: 8px 18px;
+            border-radius: 30px;
+            border: 1px solid var(--border);
+            z-index: 20;
+            font-size: 0.7rem;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .legend-bar span { display: flex; align-items: center; gap: 6px; color: #a0adbb; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+        .legend-bar span:hover { color: #fff; }
+        .legend-bar span.active { background: #2a303a; color: #fff; }
+        .legend-dot { width: 10px; height: 10px; border-radius: 3px; }
+
+        /* ===== TOAST ===== */
+        .toast {
+            position: fixed;
+            right: 22px;
+            bottom: 22px;
+            background: #222831;
+            border: 1px solid #3a414d;
+            border-left: 3px solid var(--accent);
+            color: #e8edf2;
+            padding: 12px 16px;
+            border-radius: 10px;
+            font-size: 0.82rem;
+            box-shadow: 0 14px 30px rgba(0,0,0,.6);
+            z-index: 1100;
+            opacity: 0;
+            transform: translateY(12px);
+            pointer-events: none;
+            transition: opacity .2s, transform .2s;
+            max-width: 340px;
+        }
+        .toast.visible { opacity: 1; transform: translateY(0); }
+
+        @media (max-width: 1100px) {
+            .kpi-strip { grid-template-columns: repeat(2, minmax(140px, 1fr)); }
+            .legend-bar { left: 20px; right: 20px; bottom: 12px; }
+        }
+        /* ===== РАБОЧАЯ ОБЛАСТЬ С ПАНЕЛЬЮ ДЕТАЛЕЙ ===== */
+        .workspace { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+        .workspace .heatmap-container { flex: 1; min-width: 0; }
+        .heatmap-wrapper { position: relative; align-self: flex-start; }
+        .panel-resizer {
+            flex: 0 0 7px; position: relative; z-index: 6; cursor: col-resize;
+            background: transparent; touch-action: none;
+        }
+        .panel-resizer::before {
+            content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 1px;
+            background: var(--border); transition: background .15s ease, width .15s ease;
+        }
+        .panel-resizer:hover::before, .panel-resizer:focus-visible::before,
+        body.is-resizing .panel-resizer::before { background: var(--accent); width: 3px; }
+        .panel-resizer:focus-visible { outline: none; }
+        body.is-resizing { cursor: col-resize; user-select: none; }
+        body.is-resizing * { user-select: none !important; }
+        .detail-panel {
+            flex: 0 0 350px; width: 350px; min-width: 300px; background: var(--panel);
+            border-left: 1px solid var(--border); overflow-y: auto;
+            padding: 18px 18px 30px; position: relative;
+        }
+        .detail-panel::-webkit-scrollbar { width: 6px; }
+        .detail-panel::-webkit-scrollbar-thumb { background: #2f3540; border-radius: 4px; }
+        .detail-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 30px; color: var(--muted); }
+        .detail-empty i { font-size: 2rem; color: #3a414d; }
+        .detail-empty h3 { font-size: .95rem; color: #c1ccd9; }
+        .detail-empty p { font-size: .8rem; line-height: 1.55; max-width: 290px; }
+        .detail-head { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+        .detail-kicker { font-size: .64rem; text-transform: uppercase; letter-spacing: .9px; color: var(--muted); }
+        .detail-title { font-size: 1.02rem; font-weight: 700; color: #fff; line-height: 1.25; margin-top: 4px; }
+        .detail-sub { font-size: .8rem; color: var(--accent); margin-top: 3px; font-weight: 600; }
+        .detail-score { font-size: 1.8rem; font-weight: 800; margin-top: 10px; line-height: 1; }
+        .detail-score span { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; margin-left: 6px; color: #c1ccd9; }
+        .detail-score.no-data { font-size: 1.05rem; color: var(--muted); letter-spacing: .3px; }
+        .detail-section { margin-top: 16px; }
+        .detail-section h4 { display: flex; align-items: center; gap: 8px; font-size: .67rem; text-transform: uppercase; letter-spacing: .8px; color: #8a96a6; margin-bottom: 8px; }
+        .detail-section h4 i { color: var(--accent); font-size: .74rem; }
+        .detail-text { font-size: .82rem; line-height: 1.55; color: #c1ccd9; }
+        .detail-text + .detail-text { margin-top: 8px; }
+        .detail-role { color: #a0adbb; font-style: italic; }
+        .detail-list { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+        .detail-list li { position: relative; padding-left: 22px; font-size: .8rem; line-height: 1.45; color: #c1ccd9; }
+        .detail-list li i { position: absolute; left: 0; top: 3px; font-size: .72rem; }
+        .list-auto li i { color: #7cc47f; }
+        .list-manual li i { color: #f0a84e; }
+        .list-reco li i { color: #4f9dff; }
+        .detail-note { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #222831; border: 1px dashed #3a414d; font-size: .78rem; color: var(--muted); line-height: 1.45; }
+
+        /* ===== МАРКЕР ЗАПОЛНЕНИЯ ЯЧЕЙКИ ===== */
+        .cell-check {
+            position: absolute; top: 6px; right: 6px; width: 18px; height: 18px;
+            border-radius: 50%; background: #34b56a; color: #fff;
+            display: flex; align-items: center; justify-content: center;
+            font-size: .56rem; z-index: 2; box-shadow: 0 0 0 2px rgba(0,0,0,.25);
+        }
+
+        /* ===== ФОРМА ОБСЛЕДОВАНИЯ ===== */
+        .form-group { margin-bottom: 11px; }
+        .field-label { display: block; font-size: .64rem; text-transform: uppercase; letter-spacing: .6px; color: #8a96a6; margin-bottom: 5px; font-weight: 600; }
+        .form-input, .form-select, .form-textarea {
+            width: 100%; background: #1e222a; border: 1px solid #2f3540; border-radius: 7px;
+            padding: 8px 10px; color: var(--text); font-size: .8rem; font-family: inherit; outline: none;
+        }
+        .form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--accent); }
+        .form-textarea { min-height: 64px; resize: vertical; line-height: 1.45; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .form-row.single { grid-template-columns: 1fr; }
+        .form-row .form-group { margin-bottom: 0; }
+        .form-section-gap { margin-bottom: 11px; }
+
+        .assessment-blocks { display: flex; flex-direction: column; gap: 9px; }
+        .assessment-block { background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; }
+        .assessment-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .assessment-title { font-size: .7rem; font-weight: 700; color: #fff; text-transform: uppercase; letter-spacing: .5px; }
+        .assessment-weight {
+            flex-shrink: 0; font-size: .6rem; font-weight: 700; color: var(--accent);
+            background: #2a303a; border: 1px solid #3a414d; border-radius: 999px; padding: 1px 6px;
+        }
+        .assessment-question { font-size: .69rem; color: #9aa7b6; line-height: 1.4; margin: 4px 0 7px; }
+        .radio-list { display: flex; flex-direction: column; gap: 4px; }
+        .radio-option {
+            display: flex; align-items: flex-start; gap: 7px; padding: 6px 8px;
+            border: 1px solid #2f3540; border-radius: 7px; background: #1a1e26; cursor: pointer;
+        }
+        .radio-option:hover { border-color: #4a525f; }
+        .radio-option input { flex: 0 0 auto; width: 13px; height: 13px; margin-top: 1px; accent-color: var(--accent); cursor: pointer; }
+        .radio-option:has(input:checked) { border-color: var(--accent); background: #222831; }
+        .radio-title { display: block; font-size: .72rem; font-weight: 600; color: #dfe6ee; line-height: 1.3; }
+        .radio-hint { display: block; font-size: .62rem; color: #8a96a6; line-height: 1.35; }
+        .assessment-result { background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px; }
+        .assessment-result .level-current { margin-bottom: 7px; }
+        .assessment-result .level-current b { font-size: 1.65rem; }
+        .level-current { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+        .level-current b { font-size: 1.55rem; font-weight: 800; line-height: 1; }
+        .level-current span { font-size: .7rem; text-transform: uppercase; letter-spacing: .5px; color: #a0adbb; }
+        .assessment-readonly { font-weight: 700; cursor: default; }
+        .assessment-readonly:focus { border-color: #2f3540; }
+        .assessment-formula { margin-top: 6px; font-size: .63rem; color: #8a96a6; line-height: 1.4; }
+
+        .check-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+        .check-option {
+            display: flex; align-items: center; gap: 7px; font-size: .76rem; color: #c1ccd9;
+            background: #1a1e26; border: 1px solid #2f3540; border-radius: 7px; padding: 7px 9px; cursor: pointer;
+        }
+        .check-option:hover { border-color: #4a525f; }
+        .check-option input { accent-color: var(--accent); width: 13px; height: 13px; cursor: pointer; }
+        .check-option:has(input:checked) { border-color: var(--accent); background: #222831; color: #fff; }
+
+        .file-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 7px; }
+        .file-btn {
+            display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 7px;
+            background: #222831; border: 1px solid #2f3540; color: #c1ccd9; font-size: .72rem; cursor: pointer;
+        }
+        .file-btn:hover { border-color: var(--accent); color: #fff; }
+        .file-name { font-size: .7rem; color: var(--muted); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .link-btn { background: none; border: none; color: var(--accent); font-size: .7rem; cursor: pointer; font-family: inherit; }
+        .link-btn.danger { color: #e85d5d; }
+        .link-btn:hover { text-decoration: underline; }
+
+        .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
+        .tag { background: #222831; border: 1px solid #2f3540; border-radius: 999px; padding: 3px 9px; font-size: .7rem; color: #c1ccd9; }
+        .tag.on { border-color: var(--accent); color: #fff; }
+        .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+        .kv { background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; }
+        .kv span { display: block; font-size: .6rem; text-transform: uppercase; letter-spacing: .5px; color: #8a96a6; margin-bottom: 2px; }
+        .kv b { font-size: .78rem; color: #e8edf2; font-weight: 600; }
+        .form-note { margin-top: 14px; padding: 9px 11px; border-radius: 8px; background: #222831; border: 1px dashed #3a414d; font-size: .72rem; color: var(--muted); line-height: 1.45; }
+        .form-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+        .form-action {
+            flex: 1; min-width: 120px; padding: 8px 12px; border-radius: 8px; border: 1px solid #2f3540;
+            background: #222831; color: #c1ccd9; font-size: .78rem; font-weight: 600; cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-family: inherit;
+        }
+        .form-action:hover { border-color: var(--accent); color: #fff; }
+        .form-action.primary { background: var(--accent); border-color: transparent; color: #1a1205; }
+        .form-action.primary:hover { background: #e6b65a; color: #1a1205; }
+        .form-action.danger { color: #e88989; }
+        .form-action.danger:hover { border-color: #e85d5d; color: #fff; background: #3a1f22; }
+
+        @media (max-width: 1580px) {
+            .topbar-btn .btn-text { display: none; }
+            .topbar-btn { padding: 7px 10px; }
+        }
+        @media (max-width: 1400px) { .detail-panel { flex-basis: 330px; width: 330px; } }
+
+    </style>
+</head>
+<body>
+
+    <!-- ===== БОКОВАЯ ПАНЕЛЬ ===== -->
+    <aside class="sidebar">
+        <div class="logo">
+            <i class="fas fa-layer-group"></i>
+            <div class="logo-text">
+                <b>UMS</b>
+                <span>HeatMap</span>
+            </div>
+        </div>
+        <div class="sidebar-content">
+            <div class="search-box">
+                <i class="fas fa-search"></i>
+                <input type="text" id="searchInput" placeholder="Поиск по этапу или подразделению...">
+            </div>
+
+            <div class="nav-section">
+                <div class="nav-header">Процесс</div>
+                <div class="process-summary">
+                    <div class="ps-label">Заполнено ячеек</div>
+                    <div class="ps-value" id="summaryValue">0 <small>/ 80</small></div>
+                    <div class="ps-bar"><span id="summaryBar" style="width:0%"></span></div>
+                </div>
+                <div id="stageNav"></div>
+            </div>
+
+            <div class="nav-section">
+                <div class="nav-header">Подразделения</div>
+                <div id="deptToggles"></div>
+            </div>
+
+            <div class="nav-section">
+                <div class="nav-header">Уровни автоматизации</div>
+                <div id="levelFilters"></div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ===== ОСНОВНАЯ ОБЛАСТЬ ===== -->
+    <main class="main">
+        <div class="topbar">
+            <div class="topbar-left">
+                <div class="topbar-title">Составление расписания / <span>Обследование</span></div>
+                <div class="mode-switch" id="modeSwitch">
+                    <button type="button" data-mode="view"><i class="fas fa-eye"></i> Режим просмотра</button>
+                    <button type="button" data-mode="fill" class="active"><i class="fas fa-pen"></i> Режим заполнения</button>
+                </div>
+                <label class="topbar-checkbox">
+                    <input type="checkbox" id="hideNoData"> Скрыть незаполненные
+                </label>
+            </div>
+            <div class="topbar-actions">
+                <button class="topbar-btn primary" id="exportBtn" title="Скачать все ответы в JSON">
+                    <i class="fas fa-download"></i> <span class="btn-text">Выгрузить в JSON</span>
+                </button>
+                <button class="topbar-btn" id="importBtn" title="Загрузить ранее сохранённый JSON">
+                    <i class="fas fa-upload"></i> <span class="btn-text">Импорт</span>
+                </button>
+                <button class="topbar-btn" id="resetBtn" title="Сбросить фильтры">
+                    <i class="fas fa-sync-alt"></i> <span class="btn-text">Сброс</span>
+                </button>
+                <input type="file" id="importFile" accept="application/json,.json" hidden>
+            </div>
+        </div>
+
+        <div class="kpi-strip" id="kpiStrip"></div>
+
+        <div class="workspace">
+            <div class="heatmap-container" id="heatmapContainer">
+                <div class="heatmap-wrapper" id="heatmapWrapper">
+                    <div class="col-headers" id="colHeaders"></div>
+                    <div class="heatmap-grid" id="heatmapGrid"></div>
+                </div>
+            </div>
+
+            <div class="panel-resizer" id="panelResizer" role="separator" aria-orientation="vertical"
+                 aria-label="Изменить ширину панели" tabindex="0" title="Потяните, чтобы изменить ширину. Двойной клик — сброс"></div>
+
+            <aside class="detail-panel" id="detailPanel">
+                <div class="detail-empty" id="detailEmpty">
+                    <i class="fas fa-pen-to-square"></i>
+                    <h3>Режим заполнения</h3>
+                    <p>Кликните по ячейке, чтобы заполнить оценку автоматизации, используемые инструменты, трудозатраты, боли и пожелания.</p>
+                </div>
+                <div class="detail-content" id="detailContent" hidden></div>
+            </aside>
+        </div>
+    </main>
+
+    <!-- Легенда -->
+    <div class="legend-bar" id="legendBar">
+        <span data-level-key="low"><span class="legend-dot" style="background:#e85d5d;"></span> Низкий (0–20%)</span>
+        <span data-level-key="basic"><span class="legend-dot" style="background:#f0a84e;"></span> Базовый (21–40%)</span>
+        <span data-level-key="medium"><span class="legend-dot" style="background:#f5d742;"></span> Средний (41–60%)</span>
+        <span data-level-key="high"><span class="legend-dot" style="background:#7cc47f;"></span> Высокий (61–80%)</span>
+        <span data-level-key="max"><span class="legend-dot" style="background:#2a7de1;"></span> Максимальный (81–100%)</span>
+        <span data-level-key="none"><span class="legend-dot" style="background:#3a414d;border:1px dashed #6c7888;"></span> Не заполнено</span>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+(function() {
+    'use strict';
+
+    // ============================================================
+    // ДАННЫЕ ПРОЦЕССА
+    // ============================================================
+    const departments = [
+        { key: 'academic', name: 'Учебный отдел',         icon: 'fa-calendar-alt',  sub: 'Academic office' },
+        { key: 'deans',    name: 'Деканаты',              icon: 'fa-building',      sub: 'Deans' },
+        { key: 'chairs',   name: 'Кафедры',               icon: 'fa-chalkboard',    sub: 'Chairs' },
+        { key: 'teachers', name: 'Преподаватели',         icon: 'fa-user-tie',      sub: 'Teachers' },
+        { key: 'it',       name: 'Администратор ИС / IT', icon: 'fa-server',        sub: 'IT / Admin' },
+        { key: 'students', name: 'Студенты',              icon: 'fa-user-graduate', sub: 'Students' },
+        { key: 'hr',       name: 'Отдел кадров',          icon: 'fa-users',         sub: 'HR' },
+        { key: 'finance',  name: 'Бухгалтерия',           icon: 'fa-coins',         sub: 'Finance' }
+    ];
+
+    const stages = [
+        { key: 'collect',    name: 'Сбор учебных планов и нагрузок',  sub: 'Data collection',           icon: 'fa-file-import' },
+        { key: 'distribute', name: 'Распределение учебной нагрузки',  sub: 'Workload distribution',      icon: 'fa-share-alt' },
+        { key: 'assign',     name: 'Формирование учебных поручений',  sub: 'Teaching assignments',       icon: 'fa-file-signature' },
+        { key: 'slots',      name: 'Планирование слотов и аудиторий', sub: 'Slots & rooms',              icon: 'fa-door-open' },
+        { key: 'conflicts',  name: 'Проверка конфликтов',             sub: 'Conflict detection',         icon: 'fa-triangle-exclamation' },
+        { key: 'generate',   name: 'Генерация и оптимизация',         sub: 'Generation & optimization',  icon: 'fa-wand-magic-sparkles' },
+        { key: 'approve',    name: 'Согласование и утверждение',      sub: 'Approval',                   icon: 'fa-check-double' },
+        { key: 'publish',    name: 'Публикация и уведомления',        sub: 'Publishing & notifications',  icon: 'fa-bullhorn' },
+        { key: 'changes',    name: 'Корректировки и переносы',        sub: 'Changes & rescheduling',     icon: 'fa-rotate' },
+        { key: 'reports',    name: 'Отчётность и аналитика',          sub: 'Reporting & analytics',      icon: 'fa-chart-pie' }
+    ];
+
+    const TOTAL_CELLS = stages.length * departments.length;
+    const STORAGE_KEY = 'ums_heatmap_survey_v1';
+    const MAX_ATTACHMENT = 1.5 * 1024 * 1024;
+
+    const levels = [
+        { key: 'low',    name: 'Низкий',        range: '0–20%',   color: '#e85d5d' },
+        { key: 'basic',  name: 'Базовый',       range: '21–40%',  color: '#f0a84e' },
+        { key: 'medium', name: 'Средний',       range: '41–60%',  color: '#f5d742' },
+        { key: 'high',   name: 'Высокий',       range: '61–80%',  color: '#7cc47f' },
+        { key: 'max',    name: 'Максимальный',  range: '81–100%', color: '#2a7de1' }
+    ];
+    const NO_LEVEL = { key: 'none', name: 'Не заполнено', range: '—', color: '#3a414d' };
+
+    const tools = [
+        { key: '1c',      name: '1С',                        icon: 'fa-calculator' },
+        { key: 'excel',   name: 'Excel',                     icon: 'fa-file-excel' },
+        { key: 'paper',   name: 'Бумага',                    icon: 'fa-copy' },
+        { key: 'special', name: 'Специализированный софт',   icon: 'fa-laptop-code' },
+        { key: 'custom',  name: 'Самописная система',        icon: 'fa-code' }
+    ];
+
+    const frequencies = [
+        { key: 'daily',    name: 'Ежедневно' },
+        { key: 'weekly',   name: 'Еженедельно' },
+        { key: 'semester', name: 'Раз в семестр' },
+        { key: 'yearly',   name: 'Раз в год' }
+    ];
+
+    // Три фактора автоматизации. Итоговый уровень считается автоматически.
+    const ASSESSMENT_FACTORS = [
+        {
+            id: 'method', weight: 0.5, title: 'Способ выполнения',
+            question: 'Как выполняется этот подпроцесс в настоящее время?',
+            options: [
+                { value: 0, label: 'Вручную на бумаге', hint: 'Сотрудники пишут от руки, используют печатные бланки.' },
+                { value: 20, label: 'Вручную в Excel/Word', hint: 'Данные вбиваются в таблицы, пересылаются по почте.' },
+                { value: 50, label: 'Частичная автоматизация', hint: 'Специализированный софт (например, 1С), но данные переносятся вручную или этапы не связаны.' },
+                { value: 80, label: 'Высокая автоматизация', hint: 'Единая БД и одна система, но требуются ручные триггеры.' },
+                { value: 100, label: 'Полная автоматизация', hint: 'Процесс выполняется автоматически по расписанию, участие человека минимально.' }
+            ]
+        },
+        {
+            id: 'transfer', weight: 0.3, title: 'Передача данных',
+            question: 'Как передаются результаты этого этапа на следующий этап?',
+            options: [
+                { value: 0, label: 'Бумажный носитель', hint: 'Распечатки, подписи от руки.' },
+                { value: 30, label: 'Электронная почта / мессенджеры', hint: 'Пересылка файлов вручную.' },
+                { value: 60, label: 'Общие сетевые папки / облако', hint: 'Сохранение в общую папку без интеграции систем.' },
+                { value: 100, label: 'Автоматическая интеграция (API/БД)', hint: 'Данные автоматически подхватываются следующим этапом.' }
+            ]
+        },
+        {
+            id: 'control', weight: 0.2, title: 'Проверка ошибок',
+            question: 'Как контролируется качество и отсутствие ошибок на этом этапе?',
+            options: [
+                { value: 0, label: 'Визуально (человеком)', hint: '«Глазами проверяем, нет ли накладок».' },
+                { value: 50, label: 'Через формулы / макросы', hint: 'Условное форматирование, простые скрипты.' },
+                { value: 100, label: 'Системная валидация', hint: 'Система не даёт сохранить данные при конфликте.' }
+            ]
+        }
+    ];
+    const FACTOR_BY_ID = {};
+    ASSESSMENT_FACTORS.forEach(f => { FACTOR_BY_ID[f.id] = f; });
+
+    // Специфические инструментальные вопросы. Ключ — этап или конкретная ячейка "этап:подразделение".
+    const specificQuestions = {
+        collect: [
+            { id: 'rup_registry', label: 'Ведётся ли единый электронный реестр учебных планов?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'rup_versions', label: 'Хранятся ли версии и история изменений РУПов?', type: 'select', options: ['Да', 'Нет'] },
+            { id: 'rup_validation', label: 'Проверяется ли корректность РУПа автоматически?', type: 'select', options: ['Да', 'Нет', 'Только вручную'] }
+        ],
+        distribute: [
+            { id: 'load_system', label: 'Используется ли единая система для расчёта нагрузки?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'load_limits', label: 'Проверяет ли система превышение нагрузки автоматически?', type: 'select', options: ['Да', 'Нет', 'Только вручную'] },
+            { id: 'load_history', label: 'Сохраняется ли история изменений нагрузки?', type: 'select', options: ['Да', 'Нет'] }
+        ],
+        assign: [
+            { id: 'assignment_registry', label: 'Формируются ли учебные поручения в единой системе?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'assignment_auto', label: 'Автоматически ли подставляются данные преподавателя и дисциплины?', type: 'select', options: ['Да', 'Нет'] },
+            { id: 'assignment_notify', label: 'Получают ли преподаватели уведомления о поручениях автоматически?', type: 'select', options: ['Да', 'Нет', 'Только вручную'] }
+        ],
+        slots: [
+            { id: 'rooms_registry', label: 'Ведется ли единый реестр аудиторий (с вместимостью и оборудованием)?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'rooms_free_check', label: 'Может ли система проверить, что аудитория свободна в нужное время?', type: 'select', options: ['Да', 'Нет', 'Только вручную'] },
+            { id: 'rooms_booking_link', label: 'Связано ли расписание с заявками на бронирование аудиторий?', type: 'select', options: ['Да', 'Нет'] }
+        ],
+        conflicts: [
+            { id: 'conflict_auto', label: 'Выявляет ли система конфликты автоматически?', type: 'select', options: ['Да', 'Нет', 'Только вручную'] },
+            { id: 'conflict_rules', label: 'Заданы ли жёсткие правила (преподаватель, аудитория, группа) в системе?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'conflict_history', label: 'Фиксируются ли история и причины разрешения конфликтов?', type: 'select', options: ['Да', 'Нет'] }
+        ],
+        generate: [
+            { id: 'generation_auto', label: 'Запускается ли генерация расписания автоматически?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'generation_constraints', label: 'Учитывает ли система все ограничения без ручной правки?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'generation_scenarios', label: 'Можно ли сравнить несколько сценариев расписания?', type: 'select', options: ['Да', 'Нет'] }
+        ],
+        approve: [
+            { id: 'approval_routes', label: 'Настроены ли маршруты согласования в системе?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'approval_status', label: 'Виден ли статус согласования всем участникам онлайн?', type: 'select', options: ['Да', 'Нет', 'Только по запросу'] },
+            { id: 'approval_history', label: 'Хранится ли история согласований и замечаний?', type: 'select', options: ['Да', 'Нет'] }
+        ],
+        publish: [
+            { id: 'publish_source', label: 'Публикуется ли расписание из единого источника?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'publish_channels', label: 'Есть ли автоматическая публикация на портал/сайт/приложение?', type: 'select', options: ['Да', 'Нет', 'Только вручную'] },
+            { id: 'publish_notify', label: 'Отправляются ли уведомления об изменениях автоматически?', type: 'select', options: ['Да', 'Нет', 'Частично'] }
+        ],
+        changes: [
+            { id: 'change_request_system', label: 'Подаются ли заявки на перенос через систему?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'change_conflict_check', label: 'Проверяет ли система конфликты при переносе автоматически?', type: 'select', options: ['Да', 'Нет', 'Только вручную'] },
+            { id: 'change_history', label: 'Фиксируются ли причины и история переносов?', type: 'select', options: ['Да', 'Нет'] }
+        ],
+        reports: [
+            { id: 'report_catalog', label: 'Есть ли готовые отчёты в системе?', type: 'select', options: ['Да', 'Нет', 'Частично'] },
+            { id: 'report_auto', label: 'Формируются ли отчёты автоматически по расписанию?', type: 'select', options: ['Да', 'Нет', 'Только по запросу'] },
+            { id: 'report_export', label: 'Выгружаются ли данные в Excel/API без ручной подготовки?', type: 'select', options: ['Да', 'Нет', 'Частично'] }
+        ]
+    };
+
+    // ============================================================
+    // УТИЛИТЫ
+    // ============================================================
+    function keyOf(stageKey, deptKey) { return stageKey + ':' + deptKey; }
+    function stageByKey(k) { return stages.find(s => s.key === k); }
+    function deptByKey(k) { return departments.find(d => d.key === k); }
+    function toolByKey(k) { return tools.find(t => t.key === k); }
+    function freqByKey(k) { return frequencies.find(f => f.key === k); }
+    function levelMeta(k) { return levels.find(l => l.key === k) || NO_LEVEL; }
+    function factorOption(factorId, value) {
+        const f = FACTOR_BY_ID[factorId];
+        return f ? f.options.find(o => o.value === value) || null : null;
+    }
+
+    function computeAssessment(factors) {
+        if (!factors || typeof factors !== 'object') return null;
+        let total = 0;
+        for (let i = 0; i < ASSESSMENT_FACTORS.length; i++) {
+            const f = ASSESSMENT_FACTORS[i];
+            const v = factors[f.id];
+            if (typeof v !== 'number' || !f.options.some(o => o.value === v)) return null;
+            total += v * f.weight;
+        }
+        return Math.max(0, Math.min(100, Math.round(total)));
+    }
+
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function(ch) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+        });
+    }
+
+    function levelOf(score) {
+        if (typeof score !== 'number' || !isFinite(score)) return 'none';
+        if (score <= 20) return 'low';
+        if (score <= 40) return 'basic';
+        if (score <= 60) return 'medium';
+        if (score <= 80) return 'high';
+        return 'max';
+    }
+    function levelName(key) { return levelMeta(key).name; }
+    function levelColor(key) { return levelMeta(key).color; }
+    function bgClass(key) { return key === 'none' ? 'bg-none' : 'bg-' + key; }
+    function nowIso() { return new Date().toISOString(); }
+    function hasValue(v) { return v !== null && v !== undefined && String(v).trim() !== ''; }
+    function toNumOrNull(v) {
+        if (v === null || v === undefined || v === '') return null;
+        const n = Number(v);
+        return isFinite(n) ? n : null;
+    }
+
+    function hasData(rec) {
+        if (!rec || typeof rec !== 'object') return false;
+        if (typeof rec.score === 'number' && isFinite(rec.score)) return true;
+        if (rec.factors && ASSESSMENT_FACTORS.some(f => typeof rec.factors[f.id] === 'number')) return true;
+        if (Array.isArray(rec.tools) && rec.tools.length > 0) return true;
+        if (rec.attachment && rec.attachment.name) return true;
+        if (hasValue(rec.link) || hasValue(rec.frequency) || hasValue(rec.peak)) return true;
+        if (rec.people !== null && rec.people !== undefined) return true;
+        if (rec.hours !== null && rec.hours !== undefined) return true;
+        if (hasValue(rec.pains) || hasValue(rec.wishes)) return true;
+        if (rec.specific && Object.keys(rec.specific).some(q => hasValue(rec.specific[q]))) return true;
+        return false;
+    }
+
+    function emptyRecord() {
+        return {
+            score: null, factors: {}, tools: [], link: '', attachment: null, frequency: '',
+            people: null, hours: null, hoursUnit: 'hours', peak: '', pains: '', wishes: '',
+            specific: {}, updatedAt: nowIso()
+        };
+    }
+
+    function normalizeRecord(src) {
+        const out = emptyRecord();
+        if (!src || typeof src !== 'object') return out;
+        if (src.factors && typeof src.factors === 'object') {
+            ASSESSMENT_FACTORS.forEach(f => {
+                const raw = src.factors[f.id];
+                const v = Number(raw);
+                const present = raw !== null && raw !== undefined && String(raw).trim() !== '';
+                if (present && f.options.some(o => o.value === v)) out.factors[f.id] = v;
+            });
+        }
+        out.score = computeAssessment(out.factors);
+        if (Array.isArray(src.tools)) out.tools = src.tools.filter(t => toolByKey(t));
+        out.link = typeof src.link === 'string' ? src.link : '';
+        out.attachment = src.attachment && src.attachment.name ? {
+            name: String(src.attachment.name),
+            type: String(src.attachment.type || ''),
+            size: Number(src.attachment.size) || 0,
+            data: typeof src.attachment.data === 'string' ? src.attachment.data : ''
+        } : null;
+        out.frequency = freqByKey(src.frequency) ? src.frequency : '';
+        out.people = toNumOrNull(src.people);
+        out.hours = toNumOrNull(src.hours);
+        out.hoursUnit = src.hoursUnit === 'days' ? 'days' : 'hours';
+        out.peak = typeof src.peak === 'string' ? src.peak : '';
+        out.pains = typeof src.pains === 'string' ? src.pains : '';
+        out.wishes = typeof src.wishes === 'string' ? src.wishes : '';
+        if (src.specific && typeof src.specific === 'object') {
+            Object.keys(src.specific).forEach(q => {
+                if (hasValue(src.specific[q])) out.specific[q] = String(src.specific[q]);
+            });
+        }
+        out.updatedAt = typeof src.updatedAt === 'string' ? src.updatedAt : nowIso();
+        return out;
+    }
+
+    function loadSurvey() {
+        // В прототипе ответы хранятся в localStorage.
+        // В промышленной версии surveyData будет синхронизироваться с БД.
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return {};
+            const parsed = JSON.parse(raw);
+            const data = parsed && parsed.data ? parsed.data : parsed;
+            if (!data || typeof data !== 'object') return {};
+            const clean = {};
+            Object.keys(data).forEach(k => {
+                const parts = k.split(':');
+                if (parts.length !== 2) return;
+                if (!stageByKey(parts[0]) || !deptByKey(parts[1])) return;
+                const rec = normalizeRecord(data[k]);
+                if (hasData(rec)) clean[k] = rec;
+            });
+            return clean;
+        } catch (e) {
+            return {};
+        }
+    }
+
+    let surveyData = loadSurvey();
+
+    function persist() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                version: 1,
+                updatedAt: nowIso(),
+                data: surveyData
+            }));
+            return true;
+        } catch (e) {
+            toast('Не удалось сохранить данные локально');
+            return false;
+        }
+    }
+
+    function ensureRecord(key) {
+        if (!surveyData[key]) surveyData[key] = emptyRecord();
+        return surveyData[key];
+    }
+
+    function cleanUpRecord(key) {
+        const rec = surveyData[key];
+        if (!rec) return;
+        rec.factors = rec.factors || {};
+        Object.keys(rec.factors).forEach(id => {
+            const f = FACTOR_BY_ID[id];
+            if (!f || !f.options.some(o => o.value === rec.factors[id])) delete rec.factors[id];
+        });
+        if (Object.keys(rec.factors).length > 0) {
+            rec.score = computeAssessment(rec.factors);
+        }
+        rec.tools = Array.from(new Set((rec.tools || []).filter(t => toolByKey(t))));
+        rec.specific = rec.specific || {};
+        Object.keys(rec.specific).forEach(q => {
+            if (!hasValue(rec.specific[q])) delete rec.specific[q];
+        });
+        if (!hasData(rec)) { delete surveyData[key]; return; }
+        rec.updatedAt = nowIso();
+    }
+
+    function filledKeys() {
+        return Object.keys(surveyData).filter(k => hasData(surveyData[k]));
+    }
+    function filledCount() { return filledKeys().length; }
+
+    function stageStats(stage) {
+        let filled = 0, sum = 0, scored = 0;
+        departments.forEach(d => {
+            const rec = surveyData[keyOf(stage.key, d.key)];
+            if (!hasData(rec)) return;
+            filled++;
+            if (typeof rec.score === 'number') { sum += rec.score; scored++; }
+        });
+        const avg = scored ? Math.round(sum / scored) : null;
+        return { filled: filled, total: departments.length, avg: avg, level: avg === null ? 'none' : levelOf(avg) };
+    }
+
+    function getSpecificQuestions(stageKey, deptKey) {
+        return specificQuestions[keyOf(stageKey, deptKey)] || specificQuestions[stageKey] || [];
+    }
+
+    function searchBlob(stage, dept, rec) {
+        const parts = [stage.name, stage.sub, dept.name, dept.sub];
+        if (rec) {
+            const lvl = typeof rec.score === 'number' ? levelName(levelOf(rec.score)) : '';
+            parts.push(lvl, rec.link, rec.peak, rec.pains, rec.wishes);
+            (rec.tools || []).forEach(t => { const tool = toolByKey(t); if (tool) parts.push(tool.name); });
+            ASSESSMENT_FACTORS.forEach(f => {
+                const opt = factorOption(f.id, rec.factors ? rec.factors[f.id] : null);
+                if (opt) parts.push(f.title, opt.label);
+            });
+            if (rec.specific) Object.keys(rec.specific).forEach(q => parts.push(rec.specific[q]));
+        }
+        return parts.join(' ').toLowerCase();
+    }
+
+    // ============================================================
+    // СОСТОЯНИЕ
+    // ============================================================
+    const state = {
+        visibleDepts: new Set(departments.map(d => d.key)),
+        level: null,
+        query: '',
+        hideUnfilled: false,
+        selectedKey: null,
+        mode: 'fill'
+    };
+    let cellEls = [];
+    let toastTimer = null;
+
+    // ============================================================
+    // DOM
+    // ============================================================
+    const colHeaders = document.getElementById('colHeaders');
+    const heatmapGrid = document.getElementById('heatmapGrid');
+    const heatmapWrapper = document.getElementById('heatmapWrapper');
+    const heatmapContainer = document.getElementById('heatmapContainer');
+    const panelResizer = document.getElementById('panelResizer');
+    const detailPanel = document.getElementById('detailPanel');
+    const detailEmpty = document.getElementById('detailEmpty');
+    const detailContent = document.getElementById('detailContent');
+    const stageNavEl = document.getElementById('stageNav');
+    const deptTogglesEl = document.getElementById('deptToggles');
+    const levelFiltersEl = document.getElementById('levelFilters');
+    const kpiStrip = document.getElementById('kpiStrip');
+    const summaryValue = document.getElementById('summaryValue');
+    const summaryBar = document.getElementById('summaryBar');
+    const toastEl = document.getElementById('toast');
+    const searchInput = document.getElementById('searchInput');
+    const hideNoDataEl = document.getElementById('hideNoData');
+    const resetBtn = document.getElementById('resetBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const importBtn = document.getElementById('importBtn');
+    const importFile = document.getElementById('importFile');
+    const modeSwitchEl = document.getElementById('modeSwitch');
+
+    // ============================================================
+    // TOAST
+    // ============================================================
+    function toast(message) {
+        if (!toastEl) return;
+        toastEl.textContent = message;
+        toastEl.classList.add('visible');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 2600);
+    }
+
+    // ============================================================
+    // САЙДБАР
+    // ============================================================
+    function renderStageNav() {
+        stageNavEl.innerHTML = '';
+        stages.forEach(stage => {
+            const st = stageStats(stage);
+            const item = document.createElement('div');
+            item.className = 'nav-item';
+            item.dataset.stageKey = stage.key;
+            item.innerHTML = '<i class="fas ' + stage.icon + '"></i>'
+                + '<span>' + esc(stage.name) + '</span>'
+                + '<span class="status-dot ' + st.level + '" title="Заполнено ' + st.filled + ' из ' + departments.length + '"></span>';
+            item.addEventListener('click', function() {
+                document.querySelectorAll('#stageNav .nav-item').forEach(i => i.classList.remove('active'));
+                item.classList.add('active');
+                const rh = heatmapGrid.querySelector('.row-header[data-stage-key="' + stage.key + '"]');
+                if (rh) rh.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            stageNavEl.appendChild(item);
+        });
+    }
+
+    function renderDeptToggles() {
+        deptTogglesEl.innerHTML = '';
+        departments.forEach(d => {
+            const label = document.createElement('label');
+            label.className = 'dept-toggle';
+            label.innerHTML = '<input type="checkbox" ' + (state.visibleDepts.has(d.key) ? 'checked' : '') + '>'
+                + '<i class="fas ' + d.icon + '"></i><span>' + d.name + '</span>';
+            label.querySelector('input').addEventListener('change', function() {
+                if (this.checked) state.visibleDepts.add(d.key);
+                else state.visibleDepts.delete(d.key);
+                renderGrid();
+                updateKpis();
+                updateSidebarCounts();
+            });
+            deptTogglesEl.appendChild(label);
+        });
+    }
+
+    function renderLevelFilters() {
+        levelFiltersEl.innerHTML = '';
+        levels.concat([NO_LEVEL]).forEach(l => {
+            const item = document.createElement('div');
+            item.className = 'level-filter';
+            item.dataset.levelKey = l.key;
+            item.innerHTML = '<span class="level-swatch" style="background:' + l.color
+                + (l.key === 'none' ? ';border:1px dashed #6c7888' : '') + '"></span>'
+                + '<span>' + l.name + (l.range !== '—' ? ' (' + l.range + ')' : '') + '</span>'
+                + '<span class="count" data-count="' + l.key + '">0</span>';
+            item.addEventListener('click', () => setLevel(l.key));
+            levelFiltersEl.appendChild(item);
+        });
+    }
+
+    function setLevel(key) {
+        state.level = (state.level === key) ? null : key;
+        document.querySelectorAll('[data-level-key]').forEach(el => {
+            el.classList.toggle('active', el.dataset.levelKey === state.level);
+        });
+        applyFilters();
+    }
+
+    // ============================================================
+    // СЕТКА
+    // ============================================================
+    function cellInner(stage, dept, rec) {
+        const filled = hasData(rec);
+        const score = rec && typeof rec.score === 'number' ? rec.score : null;
+        const lvl = score !== null ? levelOf(score) : 'none';
+        const value = score !== null ? score + '%' : (filled ? 'Не рассчитано' : 'Не заполнено');
+        const badge = score !== null ? levelName(lvl) : (filled ? 'Заполнено' : 'Нет данных');
+        const toolsCount = rec && rec.tools ? rec.tools.length : 0;
+        return '<div>'
+            + '<div class="cell-title">' + esc(stage.name) + '</div>'
+            + '<div class="cell-value ' + (score !== null ? '' : 'no-data') + '">' + value + '</div>'
+            + '</div><div>'
+            + '<div class="cell-sub">' + esc(dept.name) + '</div>'
+            + '<span class="cell-badge">' + esc(badge) + (toolsCount ? ' · ' + toolsCount + ' инстр.' : '') + '</span>'
+            + '</div>'
+            + (filled ? '<span class="cell-check" title="Ячейка заполнена"><i class="fas fa-check"></i></span>' : '');
+    }
+
+    function applyCellFilters(cell) {
+        const matchLevel = !state.level || cell.dataset.level === state.level;
+        const matchSearch = !state.query || cell.dataset.search.indexOf(state.query) !== -1;
+        const hide = state.hideUnfilled && cell.dataset.filled === '0';
+        cell.classList.toggle('is-dim', !(matchLevel && matchSearch));
+        cell.classList.toggle('is-hidden', hide);
+    }
+
+    function applyFilters() {
+        cellEls.forEach(applyCellFilters);
+    }
+
+    function renderGrid() {
+        const depts = departments.filter(d => state.visibleDepts.has(d.key));
+        const cols = '190px repeat(' + Math.max(depts.length, 1) + ', minmax(112px, 1fr))';
+        colHeaders.style.gridTemplateColumns = cols;
+        heatmapGrid.style.gridTemplateColumns = cols;
+        heatmapWrapper.style.minWidth = (190 + Math.max(depts.length, 1) * 118) + 'px';
+
+        colHeaders.innerHTML = '';
+        const corner = document.createElement('div');
+        corner.className = 'col-header corner';
+        colHeaders.appendChild(corner);
+
+        depts.forEach(d => {
+            const h = document.createElement('div');
+            h.className = 'col-header';
+            h.innerHTML = '<i class="fas ' + d.icon + '"></i><span>' + d.name + '</span><span class="ch-sub">' + d.sub + '</span>';
+            colHeaders.appendChild(h);
+        });
+
+        heatmapGrid.innerHTML = '';
+        cellEls = [];
+
+        stages.forEach(stage => {
+            const st = stageStats(stage);
+            const rh = document.createElement('div');
+            rh.className = 'row-header';
+            rh.dataset.stageKey = stage.key;
+            rh.innerHTML = '<i class="fas ' + stage.icon + '"></i>'
+                + '<span>' + stage.name + '</span>'
+                + '<div class="row-sub">' + stage.sub + '</div>'
+                + '<div class="row-avg">Заполнено: ' + st.filled + ' из ' + departments.length + '</div>';
+            heatmapGrid.appendChild(rh);
+
+            depts.forEach(dept => {
+                const key = keyOf(stage.key, dept.key);
+                const rec = surveyData[key];
+                const filled = hasData(rec);
+                const lvl = rec && typeof rec.score === 'number' ? levelOf(rec.score) : 'none';
+                const cell = document.createElement('div');
+                cell.className = 'heat-cell ' + bgClass(lvl);
+                cell.dataset.stage = stage.key;
+                cell.dataset.dept = dept.key;
+                cell.dataset.level = lvl;
+                cell.dataset.filled = filled ? '1' : '0';
+                cell.dataset.search = searchBlob(stage, dept, rec);
+                cell.innerHTML = cellInner(stage, dept, rec);
+                cell.title = stage.name + ' — ' + dept.name;
+                cell.addEventListener('click', function() {
+                    selectCell(key);
+                });
+                heatmapGrid.appendChild(cell);
+                cellEls.push(cell);
+            });
+        });
+
+        if (state.selectedKey) {
+            const selected = getCellByKey(state.selectedKey);
+            if (selected) selected.classList.add('selected');
+            else clearSelection();
+        }
+        applyFilters();
+    }
+
+    function getCellByKey(key) {
+        if (!key) return null;
+        const parts = key.split(':');
+        return cellEls.find(c => c.dataset.stage === parts[0] && c.dataset.dept === parts[1]) || null;
+    }
+
+    function refreshCell(key) {
+        const cell = getCellByKey(key);
+        if (!cell) return;
+        const stage = stageByKey(cell.dataset.stage);
+        const dept = deptByKey(cell.dataset.dept);
+        const rec = surveyData[key];
+        const filled = hasData(rec);
+        const lvl = rec && typeof rec.score === 'number' ? levelOf(rec.score) : 'none';
+        cell.className = 'heat-cell ' + bgClass(lvl) + (state.selectedKey === key ? ' selected' : '');
+        cell.dataset.level = lvl;
+        cell.dataset.filled = filled ? '1' : '0';
+        cell.dataset.search = searchBlob(stage, dept, rec);
+        cell.innerHTML = cellInner(stage, dept, rec);
+        applyCellFilters(cell);
+    }
+
+    // ============================================================
+    // KPI / СВОДКА
+    // ============================================================
+    function toolStats() {
+        const counts = {};
+        filledKeys().forEach(k => {
+            (surveyData[k].tools || []).forEach(t => { counts[t] = (counts[t] || 0) + 1; });
+        });
+        let top = null;
+        tools.forEach(t => {
+            const count = counts[t.key] || 0;
+            if (count > 0 && (!top || count > top.count)) top = { key: t.key, name: t.name, count: count };
+        });
+        return top;
+    }
+
+    function updateKpis() {
+        const filled = filledCount();
+        const pct = TOTAL_CELLS ? Math.round(filled / TOTAL_CELLS * 100) : 0;
+        const scores = filledKeys().map(k => surveyData[k].score).filter(s => typeof s === 'number');
+        const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+        const bottlenecks = filledKeys().filter(k => {
+            const s = surveyData[k].score;
+            return typeof s === 'number' && s <= 40;
+        }).length;
+        const top = toolStats();
+        const topPct = top && filled ? Math.round(top.count / filled * 100) : 0;
+
+        const kpis = [
+            { icon: 'fa-clipboard-check', value: filled + ' / ' + TOTAL_CELLS, label: 'Заполнено ' + filled + ' из ' + TOTAL_CELLS + ' (' + pct + '%)' },
+            { icon: 'fa-gauge-high', value: avg === null ? '—' : avg + '%', label: 'Средний уровень (по оценкам)' },
+            { icon: 'fa-screwdriver-wrench', value: top ? esc(top.name) : '—', label: top ? 'Преобладает · ' + topPct + '% ячеек' : 'Инструменты не указаны' },
+            { icon: 'fa-triangle-exclamation', value: String(bottlenecks), label: 'Узких мест (≤ 40%)' }
+        ];
+        kpiStrip.innerHTML = kpis.map(k =>
+            '<div class="kpi-card"><div class="kpi-icon"><i class="fas ' + k.icon + '"></i></div>'
+            + '<div class="kpi-text"><b>' + k.value + '</b><span>' + k.label + '</span></div></div>'
+        ).join('');
+
+        summaryValue.innerHTML = filled + ' <small>/ ' + TOTAL_CELLS + '</small>';
+        summaryBar.style.width = pct + '%';
+    }
+
+    function updateSidebarCounts() {
+        const keys = departments.filter(d => state.visibleDepts.has(d.key)).map(d => d.key);
+        const counts = { low: 0, basic: 0, medium: 0, high: 0, max: 0, none: 0 };
+        stages.forEach(stage => {
+            keys.forEach(k => {
+                const rec = surveyData[keyOf(stage.key, k)];
+                const lvl = rec && typeof rec.score === 'number' ? levelOf(rec.score) : 'none';
+                counts[lvl]++;
+            });
+        });
+        Object.keys(counts).forEach(k => {
+            const el = levelFiltersEl.querySelector('[data-count="' + k + '"]');
+            if (el) el.textContent = counts[k];
+        });
+    }
+
+    function updateStageStatsUI() {
+        stages.forEach(stage => {
+            const st = stageStats(stage);
+            const avgEl = heatmapGrid.querySelector('.row-header[data-stage-key="' + stage.key + '"] .row-avg');
+            if (avgEl) avgEl.textContent = 'Заполнено: ' + st.filled + ' из ' + departments.length;
+            const dot = stageNavEl.querySelector('.nav-item[data-stage-key="' + stage.key + '"] .status-dot');
+            if (dot) {
+                dot.className = 'status-dot ' + st.level;
+                dot.title = 'Заполнено ' + st.filled + ' из ' + departments.length;
+            }
+        });
+    }
+
+    // ============================================================
+    // ПАНЕЛЬ ДЕТАЛЕЙ
+    // ============================================================
+    function updateEmptyHint() {
+        if (!detailEmpty) return;
+        const icon = detailEmpty.querySelector('i');
+        const title = detailEmpty.querySelector('h3');
+        const text = detailEmpty.querySelector('p');
+        if (state.mode === 'fill') {
+            if (icon) icon.className = 'fas fa-pen-to-square';
+            if (title) title.textContent = 'Режим заполнения';
+            if (text) text.textContent = 'Кликните по ячейке, чтобы ответить на вопросы оценки, указать инструменты, трудозатраты, боли и пожелания.';
+        } else {
+            if (icon) icon.className = 'fas fa-eye';
+            if (title) title.textContent = 'Режим просмотра';
+            if (text) text.textContent = 'Кликните по ячейке, чтобы посмотреть сохранённые ответы. Для ввода данных переключитесь в режим заполнения.';
+        }
+    }
+
+    function setMode(mode) {
+        state.mode = mode;
+        modeSwitchEl.querySelectorAll('[data-mode]').forEach(b => {
+            b.classList.toggle('active', b.dataset.mode === mode);
+        });
+        updateEmptyHint();
+        if (state.selectedKey) renderDetailForKey(state.selectedKey);
+    }
+
+    function selectCell(key) {
+        state.selectedKey = key;
+        cellEls.forEach(c => {
+            c.classList.toggle('selected', keyOf(c.dataset.stage, c.dataset.dept) === key);
+        });
+        renderDetailForKey(key);
+    }
+
+    function clearSelection() {
+        state.selectedKey = null;
+        cellEls.forEach(c => c.classList.remove('selected'));
+        detailContent.hidden = true;
+        detailContent.innerHTML = '';
+        detailEmpty.hidden = false;
+        updateEmptyHint();
+    }
+
+    function renderDetailForKey(key) {
+        const parts = key.split(':');
+        const stage = stageByKey(parts[0]);
+        const dept = deptByKey(parts[1]);
+        if (!stage || !dept) { clearSelection(); return; }
+        detailEmpty.hidden = true;
+        detailContent.hidden = false;
+        if (state.mode === 'fill') renderForm(key, stage, dept);
+        else renderReadOnly(key, stage, dept);
+        detailPanel.scrollTop = 0;
+    }
+
+    function detailHead(stage, dept, rec) {
+        const score = rec && typeof rec.score === 'number' ? rec.score : null;
+        const lvl = score !== null ? levelOf(score) : 'none';
+        const scoreHtml = score !== null
+            ? score + '%<span>' + levelName(lvl) + '</span>'
+            : (hasData(rec) ? 'Не рассчитано' : 'Не заполнено');
+        const color = score !== null ? levelColor(lvl) : '#8a96a6';
+        return '<div class="detail-head">'
+            + '<div class="detail-kicker">Этап · ' + esc(stage.sub) + '</div>'
+            + '<div class="detail-title">' + esc(stage.name) + '</div>'
+            + '<div class="detail-sub">' + esc(dept.name) + ' · ' + esc(dept.sub) + '</div>'
+            + '<div class="detail-score" id="detailScore" style="color:' + color + '">' + scoreHtml + '</div>'
+            + '</div>';
+    }
+
+    function factorAnswersHtml(rec) {
+        return ASSESSMENT_FACTORS.map(f => {
+            const opt = factorOption(f.id, rec && rec.factors ? rec.factors[f.id] : null);
+            return '<div class="kv"><span>' + esc(f.title) + ' · ' + Math.round(f.weight * 100) + '%</span><b>'
+                + (opt ? esc(opt.label) : '—') + '</b></div>';
+        }).join('');
+    }
+
+    function renderReadOnly(key, stage, dept) {
+        const rec = surveyData[key];
+        const filled = hasData(rec);
+        let html = detailHead(stage, dept, rec);
+
+        if (!filled) {
+            html += '<div class="detail-section">'
+                + '<p class="detail-text">Ячейка ещё не заполнена. Переключитесь в режим заполнения или нажмите кнопку ниже.</p>'
+                + '</div>'
+                + '<div class="form-actions"><button type="button" class="form-action primary" data-action="edit"><i class="fas fa-pen"></i> Заполнить ячейку</button></div>';
+            detailContent.innerHTML = html;
+            return;
+        }
+
+        const selectedTools = (rec.tools || []).map(t => toolByKey(t)).filter(Boolean);
+        const toolsHtml = selectedTools.length
+            ? '<div class="tag-row">' + selectedTools.map(t => '<span class="tag on"><i class="fas ' + t.icon + '"></i> ' + esc(t.name) + '</span>').join('') + '</div>'
+            : '<p class="detail-text">Не указаны</p>';
+
+        let linksHtml = '';
+        if (hasValue(rec.link)) {
+            const isUrl = /^https?:\/\//i.test(rec.link);
+            linksHtml += isUrl
+                ? '<p class="detail-text"><a href="' + esc(rec.link) + '" target="_blank" rel="noopener" style="color:#d4a34a">' + esc(rec.link) + '</a></p>'
+                : '<p class="detail-text">' + esc(rec.link) + '</p>';
+        }
+        if (rec.attachment) {
+            linksHtml += rec.attachment.data
+                ? '<p class="detail-text"><a href="' + rec.attachment.data + '" download="' + esc(rec.attachment.name) + '" style="color:#d4a34a"><i class="fas fa-paperclip"></i> ' + esc(rec.attachment.name) + '</a></p>'
+                : '<p class="detail-text"><i class="fas fa-paperclip"></i> ' + esc(rec.attachment.name) + '</p>';
+        }
+        if (!linksHtml) linksHtml = '<p class="detail-text">Не указаны</p>';
+
+        const freq = freqByKey(rec.frequency);
+        const kv = [
+            ['Частота выполнения', freq ? freq.name : '—'],
+            ['Задействовано лиц', rec.people !== null ? rec.people + ' чел.' : '—'],
+            ['Трудозатраты на цикл', rec.hours !== null ? rec.hours + (rec.hoursUnit === 'days' ? ' дн.' : ' ч.') : '—'],
+            ['Пиковые периоды', hasValue(rec.peak) ? rec.peak : '—']
+        ];
+        const kvHtml = '<div class="kv-grid">' + kv.map(p =>
+            '<div class="kv"><span>' + esc(p[0]) + '</span><b>' + esc(p[1]) + '</b></div>'
+        ).join('') + '</div>';
+
+        const qs = getSpecificQuestions(stage.key, dept.key);
+        const answered = qs.filter(q => hasValue(rec.specific[q.id]));
+        const specificHtml = answered.length
+            ? answered.map(q => '<div class="kv" style="margin-bottom:7px"><span>' + esc(q.label) + '</span><b>' + esc(rec.specific[q.id]) + '</b></div>').join('')
+            : '<p class="detail-text">Ответы не заполнены</p>';
+
+        html += '<div class="detail-section"><h4><i class="fas fa-calculator"></i> Оценка автоматизации</h4>'
+            + '<div class="kv-grid">' + factorAnswersHtml(rec) + '</div></div>'
+            + '<div class="detail-section"><h4><i class="fas fa-screwdriver-wrench"></i> Используемые инструменты</h4>' + toolsHtml + '</div>'
+            + '<div class="detail-section"><h4><i class="fas fa-link"></i> Ссылка и файл</h4>' + linksHtml + '</div>'
+            + '<div class="detail-section"><h4><i class="fas fa-clock"></i> Трудозатраты и время</h4>' + kvHtml + '</div>'
+            + '<div class="detail-section"><h4><i class="fas fa-triangle-exclamation"></i> Типичные ошибки (боли)</h4><p class="detail-text">' + (hasValue(rec.pains) ? esc(rec.pains) : '—') + '</p></div>'
+            + '<div class="detail-section"><h4><i class="fas fa-lightbulb"></i> Пожелания к автоматизации</h4><p class="detail-text">' + (hasValue(rec.wishes) ? esc(rec.wishes) : '—') + '</p></div>'
+            + '<div class="detail-section"><h4><i class="fas fa-circle-question"></i> Специфические вопросы</h4>' + specificHtml + '</div>'
+            + '<div class="detail-note"><i class="fas fa-clock-rotate-left"></i> Обновлено: ' + esc(formatDate(rec.updatedAt)) + '</div>'
+            + '<div class="form-actions">'
+            + '<button type="button" class="form-action primary" data-action="edit"><i class="fas fa-pen"></i> Редактировать</button>'
+            + '<button type="button" class="form-action danger" data-action="clear"><i class="fas fa-trash"></i> Очистить</button>'
+            + '</div>';
+
+        detailContent.innerHTML = html;
+    }
+
+    function questionField(q, rec) {
+        const val = rec.specific && rec.specific[q.id] ? rec.specific[q.id] : '';
+        const attrs = ' data-specific="' + esc(q.id) + '"';
+        if (q.type === 'select') {
+            const opts = (q.options || []).map(o =>
+                '<option value="' + esc(o) + '"' + (val === o ? ' selected' : '') + '>' + esc(o) + '</option>'
+            ).join('');
+            return '<select class="form-select"' + attrs + '><option value="">Выберите...</option>' + opts + '</select>';
+        }
+        if (q.type === 'textarea') {
+            return '<textarea class="form-textarea"' + attrs + ' placeholder="' + esc(q.placeholder || '') + '">' + esc(val) + '</textarea>';
+        }
+        return '<input type="text" class="form-input"' + attrs + ' value="' + esc(val) + '" placeholder="' + esc(q.placeholder || '') + '">';
+    }
+
+    function factorBlock(f, rec) {
+        const current = rec.factors && typeof rec.factors[f.id] === 'number' ? rec.factors[f.id] : null;
+        const options = f.options.map(o => {
+            const checked = current === o.value ? ' checked' : '';
+            return '<label class="radio-option">'
+                + '<input type="radio" name="factor-' + f.id + '" data-factor="' + f.id + '" value="' + o.value + '"' + checked + '>'
+                + '<span><span class="radio-title">' + o.value + '% · ' + esc(o.label) + '</span>'
+                + '<span class="radio-hint">' + esc(o.hint) + '</span></span></label>';
+        }).join('');
+        return '<div class="assessment-block" data-assessment="' + f.id + '">'
+            + '<div class="assessment-head"><span class="assessment-title">' + esc(f.title) + '</span>'
+            + '<span class="assessment-weight">Вес ' + Math.round(f.weight * 100) + '%</span></div>'
+            + '<div class="assessment-question">' + esc(f.question) + '</div>'
+            + '<div class="radio-list">' + options + '</div></div>';
+    }
+
+    function renderForm(key, stage, dept) {
+        const rec = surveyData[key] || emptyRecord();
+        const qs = getSpecificQuestions(stage.key, dept.key);
+
+        const assessmentHtml = ASSESSMENT_FACTORS.map(f => factorBlock(f, rec)).join('');
+
+        const toolsHtml = tools.map(t =>
+            '<label class="check-option"><input type="checkbox" data-field="tools" value="' + t.key + '"'
+            + ((rec.tools || []).indexOf(t.key) >= 0 ? ' checked' : '') + '>'
+            + '<i class="fas ' + t.icon + '"></i><span>' + esc(t.name) + '</span></label>'
+        ).join('');
+
+        const freqOptions = frequencies.map(f =>
+            '<option value="' + f.key + '"' + (rec.frequency === f.key ? ' selected' : '') + '>' + f.name + '</option>'
+        ).join('');
+
+        const attachmentHtml = rec.attachment
+            ? '<div class="file-row"><span class="file-name" title="' + esc(rec.attachment.name) + '"><i class="fas fa-paperclip"></i> ' + esc(rec.attachment.name) + '</span>'
+              + '<button type="button" class="link-btn danger" data-action="remove-attachment">Удалить</button></div>'
+            : '<div class="file-row"><span class="file-name">Файл не выбран</span></div>';
+
+        const specificHtml = qs.length
+            ? '<div class="detail-section"><h4><i class="fas fa-circle-question"></i> Специфические вопросы</h4>'
+              + qs.map(q => '<div class="form-group"><label class="field-label">' + esc(q.label) + '</label>' + questionField(q, rec) + '</div>').join('')
+              + '</div>'
+            : '';
+
+        detailContent.innerHTML =
+            detailHead(stage, dept, rec)
+            + '<div class="detail-section">'
+            + '<h4><i class="fas fa-calculator"></i> Оценка автоматизации</h4>'
+            + '<div class="form-group"><label class="field-label">Итоговый уровень автоматизации</label>'
+            + '<div class="assessment-result">'
+            + '<div class="level-current" id="formLevelCurrent"><b id="formLevelValue">—</b><span id="formLevelName">Не рассчитано</span></div>'
+            + '<input type="text" class="form-input assessment-readonly" id="formLevelInput" readonly value="Ответьте на 3 вопроса" aria-label="Итоговый уровень автоматизации">'
+            + '</div><div class="assessment-formula">Формула: способ × 50% + передача × 30% + проверка × 20%</div></div>'
+            + '<div class="assessment-blocks" style="margin-top:10px">' + assessmentHtml + '</div>'
+            + '</div>'
+            + '<div class="detail-section"><h4><i class="fas fa-screwdriver-wrench"></i> Инструменты и доступность</h4>'
+            + '<div class="form-group"><label class="field-label">Используемые инструменты (мультивыбор)</label>'
+            + '<div class="check-grid">' + toolsHtml + '</div></div>'
+            + '<div class="form-group"><label class="field-label">Ссылка на шаблон / скан (Google Drive, Яндекс.Диск)</label>'
+            + '<input type="url" class="form-input" data-field="link" value="' + esc(rec.link || '') + '" placeholder="https://..."></div>'
+            + '<div class="form-group"><label class="field-label">Файл (картинка, Excel, PDF)</label>'
+            + '<label class="file-btn"><i class="fas fa-paperclip"></i> ' + (rec.attachment ? 'Заменить файл' : 'Прикрепить файл')
+            + '<input type="file" id="attachmentInput" hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.xls,.xlsx,.csv,.doc,.docx"></label>'
+            + attachmentHtml + '</div>'
+            + '</div>'
+            + '<div class="detail-section"><h4><i class="fas fa-clock"></i> Трудозатраты и время</h4>'
+            + '<div class="form-row">'
+            + '<div class="form-group"><label class="field-label">Частота выполнения</label><select class="form-select" data-field="frequency"><option value="">Выберите...</option>' + freqOptions + '</select></div>'
+            + '<div class="form-group"><label class="field-label">Количество задействованных лиц (чел.)</label><input type="number" min="0" step="1" class="form-input" data-field="people" value="' + (rec.people !== null ? rec.people : '') + '" placeholder="0"></div>'
+            + '</div>'
+            + '<div class="form-row">'
+            + '<div class="form-group"><label class="field-label">Трудозатраты на 1 цикл</label><input type="number" min="0" step="0.5" class="form-input" data-field="hours" value="' + (rec.hours !== null ? rec.hours : '') + '" placeholder="0"></div>'
+            + '<div class="form-group"><label class="field-label">Единица</label><select class="form-select" data-field="hoursUnit"><option value="hours"' + (rec.hoursUnit !== 'days' ? ' selected' : '') + '>Часы</option><option value="days"' + (rec.hoursUnit === 'days' ? ' selected' : '') + '>Дни</option></select></div>'
+            + '</div>'
+            + '<div class="form-group"><label class="field-label">Пиковые периоды</label><input type="text" class="form-input" data-field="peak" value="' + esc(rec.peak || '') + '" placeholder="Например, начало семестра"></div>'
+            + '</div>'
+            + '<div class="detail-section"><h4><i class="fas fa-triangle-exclamation"></i> Проблемы и пожелания</h4>'
+            + '<div class="form-group"><label class="field-label">Типичные ошибки (боли)</label><textarea class="form-textarea" data-field="pains" placeholder="Что чаще всего идёт не так?">' + esc(rec.pains || '') + '</textarea></div>'
+            + '<div class="form-group"><label class="field-label">Пожелания к автоматизации (что хотим получить)</label><textarea class="form-textarea" data-field="wishes" placeholder="Каких улучшений ждут сотрудники?">' + esc(rec.wishes || '') + '</textarea></div>'
+            + '</div>'
+            + specificHtml
+            + '<div class="form-note"><i class="fas fa-database"></i> Черновик автоматически сохраняется в localStorage. Итоговый уровень рассчитывается по формуле и тоже сохраняется.</div>'
+            + '<div class="form-actions">'
+            + '<button type="button" class="form-action danger" data-action="clear"><i class="fas fa-trash"></i> Очистить ячейку</button>'
+            + '<button type="button" class="form-action" data-action="close"><i class="fas fa-xmark"></i> Закрыть</button>'
+            + '</div>';
+
+        updateAssessmentUI(rec);
+    }
+
+    function formatDate(iso) {
+        if (!iso) return '—';
+        try {
+            return new Date(iso).toLocaleString('ru-RU', {
+                day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+            });
+        } catch (e) { return '—'; }
+    }
+
+    function updateDetailScore(rec) {
+        const el = detailContent.querySelector('#detailScore');
+        if (!el) return;
+        const score = rec && typeof rec.score === 'number' ? rec.score : null;
+        const lvl = score !== null ? levelOf(score) : 'none';
+        el.style.color = score !== null ? levelColor(lvl) : '#8a96a6';
+        el.innerHTML = score !== null
+            ? score + '%<span>' + levelName(lvl) + '</span>'
+            : (hasData(rec) ? 'Не рассчитано' : 'Не заполнено');
+    }
+
+    function updateAssessmentUI(rec) {
+        const computed = computeAssessment(rec && rec.factors ? rec.factors : {});
+        const meta = computed !== null ? levelMeta(levelOf(computed)) : null;
+        const valueEl = detailContent.querySelector('#formLevelValue');
+        const nameEl = detailContent.querySelector('#formLevelName');
+        const input = detailContent.querySelector('#formLevelInput');
+        if (valueEl) {
+            valueEl.textContent = computed !== null ? computed + '%' : '—';
+            valueEl.style.color = meta ? meta.color : '#8a96a6';
+        }
+        if (nameEl) nameEl.textContent = meta ? meta.name : 'Не рассчитано';
+        if (input) {
+            input.value = computed !== null ? computed + '% · ' + meta.name : 'Ответьте на 3 вопроса';
+            input.style.color = meta ? meta.color : '#8a96a6';
+            input.style.borderColor = meta ? meta.color : '#2f3540';
+        }
+        updateDetailScore(rec);
+    }
+
+    function commitDetailField(el) {
+        const key = state.selectedKey;
+        if (!key) return;
+        const stageKey = key.split(':')[0];
+        const rec = ensureRecord(key);
+        const field = el.dataset.field;
+
+        if (el.dataset.factor) {
+            if (el.type === 'radio' && !el.checked) return;
+            const f = FACTOR_BY_ID[el.dataset.factor];
+            const v = Number(el.value);
+            if (!f || !f.options.some(o => o.value === v)) return;
+            rec.factors = rec.factors || {};
+            rec.factors[f.id] = v;
+            cleanUpRecord(key);
+            persist();
+            updateAssessmentUI(rec);
+            refreshCell(key);
+            updateStageStatsUI();
+            updateKpis();
+            updateSidebarCounts();
+            return;
+        }
+        if (el.dataset.specific) {
+            rec.specific[el.dataset.specific] = el.value;
+        } else if (field === 'tools') {
+            rec.tools = Array.from(detailContent.querySelectorAll('input[data-field="tools"]:checked')).map(x => x.value);
+        } else if (field === 'frequency') {
+            rec.frequency = el.value || '';
+        } else if (field === 'people') {
+            rec.people = toNumOrNull(el.value);
+        } else if (field === 'hours') {
+            rec.hours = toNumOrNull(el.value);
+        } else if (field === 'hoursUnit') {
+            rec.hoursUnit = el.value === 'days' ? 'days' : 'hours';
+        } else if (field === 'link') {
+            rec.link = el.value.trim();
+        } else if (field === 'peak') {
+            rec.peak = el.value;
+        } else if (field === 'pains') {
+            rec.pains = el.value;
+        } else if (field === 'wishes') {
+            rec.wishes = el.value;
+        } else {
+            return;
+        }
+
+        cleanUpRecord(key);
+        persist();
+        refreshCell(key);
+        updateStageStatsUI();
+        updateKpis();
+        updateSidebarCounts();
+        if (!surveyData[key] && state.selectedKey === key) {
+            // Все поля очищены — оставляем панель в режиме заполнения с пустой формой.
+            renderForm(key, stageByKey(stageKey), deptByKey(key.split(':')[1]));
+            detailPanel.scrollTop = 0;
+        }
+    }
+
+    function handleFile(file) {
+        const key = state.selectedKey;
+        if (!key || !file) return;
+        if (file.size > MAX_ATTACHMENT) {
+            toast('Файл больше 1.5 МБ — прикрепите ссылку на облако');
+            if (importFile) importFile.value = '';
+            const input = document.getElementById('attachmentInput');
+            if (input) input.value = '';
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = function() {
+            const rec = ensureRecord(key);
+            rec.attachment = {
+                name: file.name,
+                type: file.type || '',
+                size: file.size,
+                data: String(reader.result || '')
+            };
+            cleanUpRecord(key);
+            persist();
+            refreshCell(key);
+            updateStageStatsUI();
+            updateKpis();
+            updateSidebarCounts();
+            renderDetailForKey(key);
+            toast('Файл прикреплён');
+        };
+        reader.onerror = function() { toast('Не удалось прочитать файл'); };
+        reader.readAsDataURL(file);
+    }
+
+    // ============================================================
+    // ЭКСПОРТ / ИМПОРТ
+    // ============================================================
+    function exportJson() {
+        const payload = {
+            meta: {
+                tool: 'UMS HeatMap',
+                version: 1,
+                exportedAt: nowIso(),
+                cellsTotal: TOTAL_CELLS,
+                cellsFilled: filledCount()
+            },
+            data: surveyData
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const date = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = 'ums_heatmap_survey_' + date + '.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        toast('Отчёт выгружен: ' + filledCount() + ' заполненных ячеек');
+    }
+
+    function importJson(text) {
+        try {
+            const parsed = JSON.parse(text);
+            const data = parsed && parsed.data ? parsed.data : parsed;
+            if (!data || typeof data !== 'object') throw new Error('bad payload');
+            const clean = {};
+            Object.keys(data).forEach(k => {
+                const parts = k.split(':');
+                if (parts.length !== 2) return;
+                if (!stageByKey(parts[0]) || !deptByKey(parts[1])) return;
+                const rec = normalizeRecord(data[k]);
+                if (hasData(rec)) clean[k] = rec;
+            });
+            const count = Object.keys(clean).length;
+            if (!count) throw new Error('empty payload');
+            if (!confirm('Импорт заменит текущие ответы (' + filledCount() + ' заполненных ячеек). Продолжить?')) return;
+            surveyData = clean;
+            persist();
+            state.selectedKey = null;
+            renderStageNav();
+            renderGrid();
+            updateSidebarCounts();
+            updateKpis();
+            clearSelection();
+            toast('Импортировано: ' + count + ' ячеек');
+        } catch (e) {
+            toast('Не удалось импортировать JSON');
+        }
+    }
+
+    // ============================================================
+    // РАЗМЕР ПАНЕЛИ
+    // ============================================================
+    const PANEL_WIDTH_KEY = 'ums_heatmap_panel_width';
+    const PANEL_MIN_WIDTH = 300;
+    const PANEL_MAX_WIDTH = 760;
+
+    function clampPanelWidth(width) {
+        const viewportMax = Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, window.innerWidth - 420));
+        return Math.max(PANEL_MIN_WIDTH, Math.min(viewportMax, Math.round(width)));
+    }
+
+    function applyPanelWidth(width, save) {
+        const w = clampPanelWidth(width);
+        detailPanel.style.flexBasis = w + 'px';
+        detailPanel.style.width = w + 'px';
+        if (save) {
+            try { localStorage.setItem(PANEL_WIDTH_KEY, String(w)); } catch (e) {}
+        }
+        return w;
+    }
+
+    (function restorePanelWidth() {
+        try {
+            const saved = Number(localStorage.getItem(PANEL_WIDTH_KEY));
+            if (isFinite(saved) && saved > 0) applyPanelWidth(saved, false);
+        } catch (e) {}
+    })();
+
+    let resizeState = null;
+    panelResizer.addEventListener('pointerdown', function(e) {
+        if (e.button !== 0) return;
+        resizeState = { startX: e.clientX, startWidth: detailPanel.getBoundingClientRect().width };
+        document.body.classList.add('is-resizing');
+        try { panelResizer.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+    });
+    panelResizer.addEventListener('pointermove', function(e) {
+        if (!resizeState) return;
+        applyPanelWidth(resizeState.startWidth + (resizeState.startX - e.clientX), false);
+    });
+    function finishResize(e) {
+        if (!resizeState) return;
+        resizeState = null;
+        document.body.classList.remove('is-resizing');
+        applyPanelWidth(detailPanel.getBoundingClientRect().width, true);
+        try { panelResizer.releasePointerCapture(e.pointerId); } catch (err) {}
+    }
+    panelResizer.addEventListener('pointerup', finishResize);
+    panelResizer.addEventListener('pointercancel', finishResize);
+    panelResizer.addEventListener('dblclick', function() {
+        applyPanelWidth(window.innerWidth <= 1400 ? 330 : 350, true);
+    });
+    panelResizer.addEventListener('keydown', function(e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const delta = e.key === 'ArrowLeft' ? 20 : -20;
+        applyPanelWidth(detailPanel.getBoundingClientRect().width + delta, true);
+    });
+    window.addEventListener('resize', function() {
+        if (resizeState) return;
+        const current = detailPanel.getBoundingClientRect().width;
+        const clamped = clampPanelWidth(current);
+        if (Math.abs(clamped - current) > 1) applyPanelWidth(clamped, false);
+    });
+
+    // ============================================================
+    // СОБЫТИЯ
+    // ============================================================
+    modeSwitchEl.addEventListener('click', function(e) {
+        const btn = e.target.closest('[data-mode]');
+        if (btn) setMode(btn.dataset.mode);
+    });
+
+    detailContent.addEventListener('input', function(e) {
+        const el = e.target.closest('[data-field],[data-specific],[data-factor]');
+        if (!el || !state.selectedKey) return;
+        if (el.type === 'file') return;
+        commitDetailField(el);
+    });
+
+    detailContent.addEventListener('change', function(e) {
+        if (e.target.id === 'attachmentInput') {
+            const file = e.target.files && e.target.files[0];
+            handleFile(file);
+            return;
+        }
+        const el = e.target.closest('[data-field],[data-specific],[data-factor]');
+        if (!el || !state.selectedKey) return;
+        commitDetailField(el);
+    });
+
+    detailContent.addEventListener('click', function(e) {
+        const actionEl = e.target.closest('[data-action]');
+        if (actionEl) {
+            const action = actionEl.dataset.action;
+            if (action === 'edit') { setMode('fill'); return; }
+            if (action === 'close') { clearSelection(); return; }
+            if (action === 'clear') {
+                if (!state.selectedKey) return;
+                if (!confirm('Очистить все данные этой ячейки?')) return;
+                delete surveyData[state.selectedKey];
+                persist();
+                refreshCell(state.selectedKey);
+                updateStageStatsUI();
+                updateKpis();
+                updateSidebarCounts();
+                renderDetailForKey(state.selectedKey);
+                toast('Данные ячейки очищены');
+                return;
+            }
+            if (action === 'remove-attachment') {
+                if (!state.selectedKey) return;
+                const rec = surveyData[state.selectedKey];
+                if (!rec) return;
+                rec.attachment = null;
+                cleanUpRecord(state.selectedKey);
+                persist();
+                refreshCell(state.selectedKey);
+                updateStageStatsUI();
+                updateKpis();
+                updateSidebarCounts();
+                renderDetailForKey(state.selectedKey);
+                toast('Файл удалён');
+                return;
+            }
+        }
+
+    });
+
+    searchInput.addEventListener('input', function(e) {
+        state.query = e.target.value.toLowerCase().trim();
+        applyFilters();
+    });
+
+    hideNoDataEl.addEventListener('change', function() {
+        state.hideUnfilled = this.checked;
+        applyFilters();
+    });
+
+    resetBtn.addEventListener('click', function() {
+        state.level = null;
+        state.query = '';
+        state.hideUnfilled = false;
+        state.visibleDepts = new Set(departments.map(d => d.key));
+        searchInput.value = '';
+        hideNoDataEl.checked = false;
+        document.querySelectorAll('[data-level-key]').forEach(el => el.classList.remove('active'));
+        document.querySelectorAll('#stageNav .nav-item').forEach(el => el.classList.remove('active'));
+        clearSelection();
+        renderDeptToggles();
+        renderGrid();
+        updateSidebarCounts();
+        updateKpis();
+        toast('Фильтры сброшены');
+    });
+
+    exportBtn.addEventListener('click', exportJson);
+    importBtn.addEventListener('click', function() { importFile.click(); });
+    importFile.addEventListener('change', function() {
+        const file = this.files && this.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function() { importJson(String(reader.result || '')); };
+        reader.onerror = function() { toast('Не удалось прочитать файл'); };
+        reader.readAsText(file);
+        this.value = '';
+    });
+
+    document.querySelectorAll('#legendBar [data-level-key]').forEach(el => {
+        el.addEventListener('click', function() { setLevel(this.dataset.levelKey); });
+    });
+
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') clearSelection();
+    });
+
+    // ============================================================
+    // ИНИЦИАЛИЗАЦИЯ
+    // ============================================================
+    renderStageNav();
+    renderDeptToggles();
+    renderLevelFilters();
+    renderGrid();
+    updateSidebarCounts();
+    updateKpis();
+    setMode('fill');
+
+    if (filledCount() > 0) {
+        toast('Загружены сохранённые ответы: ' + filledCount() + ' ячеек');
+    }
+})();
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ums}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ums}
+      POSTGRES_DB: ${POSTGRES_DB:-ums}
+    ports:
+      - "${DB_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ums} -d ${POSTGRES_DB:-ums}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8001
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-ums}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-ums}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ums}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://localhost}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8001}:8001"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8001/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 10
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        API_PROXY_TARGET: http://api:8001
+    restart: unless-stopped
+    environment:
+      API_PROXY_TARGET: http://api:8001
+      PORT: 3001
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "${WEB_PORT:-3001}:3001"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
