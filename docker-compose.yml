@@ -27,10 +27,10 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-ums}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ums}
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://localhost}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
     ports:
-      - "${API_BIND:-127.0.0.1}:${API_PORT:-8001}:8001"
+      - "127.0.0.1:${API_PORT:-8001}:8001"
     depends_on:
       db:
         condition: service_healthy
@@ -53,7 +53,7 @@ services:
       PORT: 3001
       HOSTNAME: 0.0.0.0
     ports:
-      - "${WEB_PORT:-3001}:3001"
+      - "${WEB_PORT:-80}:3001"
     depends_on:
       api:
         condition: service_healthy

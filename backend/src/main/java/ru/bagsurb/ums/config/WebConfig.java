@@ -9,17 +9,22 @@ import java.util.Arrays;
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
-    @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost}")
+    @Value("${app.cors.allowed-origins:*}")
     private String allowedOrigins;
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         String[] origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toArray(String[]::new);
-        registry.addMapping("/api/**")
-                .allowedOrigins(origins)
+        CorsRegistration reg = registry.addMapping("/api/**")
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(true);
+        boolean hasWildcard = Arrays.stream(origins).anyMatch("*"::equals);
+        if (hasWildcard || origins.length == 0) {
+            reg.allowedOriginPatterns("*");
+        } else {
+            reg.allowedOriginPatterns(origins);
+        }
     }
 }
