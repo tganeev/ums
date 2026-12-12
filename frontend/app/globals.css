@@ -28,9 +28,10 @@
 
         /* ===== БОКОВАЯ ПАНЕЛЬ ===== */
         .sidebar {
-            width: 280px;
+            width: 340px;
+            min-width: 260px;
             background-color: var(--panel);
-            border-right: 1px solid var(--border);
+            border-right: 0;
             display: flex;
             flex-direction: column;
             height: 100vh;
@@ -390,9 +391,10 @@
             background: transparent; touch-action: none;
         }
         .panel-resizer::before {
-            content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 1px;
+            content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px;
             background: var(--border); transition: background .15s ease, width .15s ease;
         }
+        .side-resizer::before { left: auto; right: 0; }
         .panel-resizer:hover::before, .panel-resizer:focus-visible::before,
         body.is-resizing .panel-resizer::before { background: var(--accent); width: 3px; }
         .panel-resizer:focus-visible { outline: none; }
@@ -559,3 +561,37 @@
         .btn-primary { padding:8px 12px; border-radius:8px; border:none; background:var(--accent); color:#1a1205; font-weight:700; cursor:pointer; font-family:inherit; }
         .btn-primary:hover { background:#e6b65a; }
         .user-badge { font-size:.72rem; color:#a0adbb; margin-left:8px; white-space:nowrap; }
+
+        /* ===== FLOWS / CONNECTIONS ===== */
+        .flow-list { display:flex; flex-direction:column; gap:8px; }
+        .flow-card { background:#1a1e26; border:1px solid #2f3540; border-radius:8px; padding:9px; }
+        .flow-card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:7px; }
+        .flow-card-title { font-size:.74rem; font-weight:700; color:#fff; display:flex; align-items:center; gap:7px; }
+        .flow-card-title i { color:var(--accent); font-size:.72rem; }
+        .flow-remove { background:transparent; border:1px solid #3a414d; color:#a0adbb; width:22px; height:22px; border-radius:6px; cursor:pointer; font-size:.65rem; }
+        .flow-remove:hover { color:#fff; border-color:#e85d5d; }
+        .flow-empty { font-size:.76rem; color:var(--muted); padding:8px 0; }
+        .flow-add-row { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+        .flow-add-row .form-select { flex:1; min-width:140px; }
+        .flow-file-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:7px; }
+        .flow-file-name { font-size:.68rem; color:var(--muted); max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .flow-read-item { background:#1a1e26; border:1px solid #2f3540; border-radius:8px; padding:8px 10px; margin-bottom:7px; }
+        .flow-read-item .flow-read-head { font-size:.74rem; font-weight:700; color:#fff; margin-bottom:4px; display:flex; align-items:center; gap:7px; }
+        .flow-read-item .flow-read-head i { color:var(--accent); font-size:.7rem; }
+        .flow-read-item p { font-size:.76rem; color:#c1ccd9; line-height:1.45; white-space:pre-wrap; }
+        .flow-read-meta { margin-top:5px; font-size:.68rem; }
+        .flow-read-meta a { color:var(--accent); text-decoration:none; }
+        .conn-stats { margin-left:auto; display:flex; align-items:center; gap:10px; font-size:.72rem; color:#a0adbb; background:#1e222a; border:1px solid #2f3540; border-radius:8px; padding:6px 10px; }
+        .conn-stats b { color:#fff; }
+        .conn-stats[hidden] { display:none !important; }
+        .connections-overlay { position:absolute; left:0; top:0; pointer-events:none; z-index:12; overflow:visible; }
+        .connection-path { fill:none; stroke-width:2.2; opacity:.9; }
+        .connection-path.input { stroke:#2a7de1; }
+        .connection-path.output { stroke:#d4a34a; }
+        .connection-path.dim { opacity:.08; }
+        .connection-label { font-size:10px; fill:#d7dee7; paint-order:stroke; stroke:#0d0f12; stroke-width:3px; }
+        .heat-cell.conn-focus { box-shadow:0 0 0 2px #fff, 0 0 18px rgba(212,163,74,.45); z-index:20; }
+        .heat-cell.conn-dim { opacity:.18; filter:grayscale(.7); }
+        .heat-cell.conn-input { box-shadow:0 0 0 2px #2a7de1, 0 0 14px rgba(42,125,225,.35); }
+        .heat-cell.conn-output { box-shadow:0 0 0 2px #d4a34a, 0 0 14px rgba(212,163,74,.35); }
+        .flow-divider { height:1px; background:linear-gradient(90deg, transparent, #3a414d, transparent); margin:14px 0; }

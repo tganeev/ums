@@ -69,8 +69,8 @@ const BODY_HTML = `
 
             <div class="nav-section">
                 <div class="nav-header-row">
-                    <div class="nav-header">Подпроцессы</div>
-                    <button class="icon-btn" id="addStageBtn" title="Добавить подпроцесс"><i class="fas fa-plus"></i></button>
+                    <div class="nav-header">Этапы</div>
+                    <button class="icon-btn" id="addStageBtn" title="Добавить этап"><i class="fas fa-plus"></i></button>
                 </div>
                 <div class="process-summary">
                     <div class="ps-label">Заполнено ячеек</div>
@@ -95,6 +95,9 @@ const BODY_HTML = `
         </div>
     </aside>
 
+    <div class="panel-resizer side-resizer" id="leftResizer" role="separator" aria-orientation="vertical"
+         aria-label="Изменить ширину левой панели" tabindex="0" title="Потяните, чтобы изменить ширину. Двойной клик — сброс"></div>
+
     <!-- ===== ОСНОВНАЯ ОБЛАСТЬ ===== -->
     <main class="main">
         <div class="topbar">
@@ -107,6 +110,10 @@ const BODY_HTML = `
                 <label class="topbar-checkbox">
                     <input type="checkbox" id="hideNoData"> Скрыть незаполненные
                 </label>
+                <label class="topbar-checkbox" id="showAllLinksWrap" title="Показать все связи между карточками">
+                    <input type="checkbox" id="showAllLinks"> Показать все связи
+                </label>
+                <div class="conn-stats" id="connStats" hidden></div>
             </div>
             <div class="topbar-actions">
                 <button class="topbar-btn primary" id="exportBtn" title="Скачать все ответы в JSON">
@@ -146,15 +153,6 @@ const BODY_HTML = `
         </div>
     </main>
 
-    <!-- Легенда -->
-    <div class="legend-bar" id="legendBar">
-        <span data-level-key="low"><span class="legend-dot" style="background:#e85d5d;"></span> Низкий (0–20%)</span>
-        <span data-level-key="basic"><span class="legend-dot" style="background:#f0a84e;"></span> Базовый (21–40%)</span>
-        <span data-level-key="medium"><span class="legend-dot" style="background:#f5d742;"></span> Средний (41–60%)</span>
-        <span data-level-key="high"><span class="legend-dot" style="background:#7cc47f;"></span> Высокий (61–80%)</span>
-        <span data-level-key="max"><span class="legend-dot" style="background:#2a7de1;"></span> Максимальный (81–100%)</span>
-        <span data-level-key="none"><span class="legend-dot" style="background:#3a414d;border:1px dashed #6c7888;"></span> Не заполнено</span>
-    </div>
 
     <div class="toast" id="toast"></div>
 `;

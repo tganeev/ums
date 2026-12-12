@@ -85,7 +85,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
     const ASSESSMENT_FACTORS = [
         {
             id: 'method', weight: 0.5, title: 'Способ выполнения',
-            question: 'Как выполняется этот подпроцесс в настоящее время?',
+            question: 'Как выполняется этот этап в настоящее время?',
             options: [
                 { value: 0, label: 'Вручную на бумаге', hint: 'Сотрудники пишут от руки, используют печатные бланки.' },
                 { value: 20, label: 'Вручную в Excel/Word', hint: 'Данные вбиваются в таблицы, пересылаются по почте.' },
@@ -222,6 +222,35 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         return isFinite(n) ? n : null;
     }
 
+    function normalizeAttachment(src) {
+        if (!src || !src.name) return null;
+        return {
+            name: String(src.name),
+            type: String(src.type || ''),
+            size: Number(src.size) || 0,
+            data: typeof src.data === 'string' ? src.data : ''
+        };
+    }
+
+    function normalizeFlowItems(src, fallbackStageId) {
+        if (!Array.isArray(src)) return [];
+        const out = [];
+        src.forEach(item => {
+            if (!item || typeof item !== 'object') return;
+            const deptId = String(item.deptId || item.deptKey || '').trim();
+            if (!deptId) return;
+            const stageId = String(item.stageId || fallbackStageId || '').trim();
+            const info = typeof item.info === 'string' ? item.info : '';
+            const attachment = normalizeAttachment(item.attachment);
+            out.push({ deptId, stageId, info, attachment });
+        });
+        return out;
+    }
+
+    function hasFlowData(items) {
+        return Array.isArray(items) && items.length > 0;
+    }
+
     function hasData(rec) {
         if (!rec || typeof rec !== 'object') return false;
         if (typeof rec.score === 'number' && isFinite(rec.score)) return true;
@@ -233,6 +262,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         if (rec.hours !== null && rec.hours !== undefined) return true;
         if (hasValue(rec.pains) || hasValue(rec.wishes)) return true;
         if (rec.specific && Object.keys(rec.specific).some(q => hasValue(rec.specific[q]))) return true;
+        if (hasFlowData(rec.inputs) || hasFlowData(rec.outputs)) return true;
         return false;
     }
 
@@ -240,7 +270,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         return {
             score: null, factors: {}, tools: [], link: '', attachment: null, frequency: '',
             people: null, hours: null, hoursUnit: 'hours', peak: '', pains: '', wishes: '',
-            specific: {}, updatedAt: nowIso()
+            specific: {}, inputs: [], outputs: [], updatedAt: nowIso()
         };
     }
 
@@ -258,12 +288,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         out.score = computeAssessment(out.factors);
         if (Array.isArray(src.tools)) out.tools = src.tools.filter(t => toolByKey(t));
         out.link = typeof src.link === 'string' ? src.link : '';
-        out.attachment = src.attachment && src.attachment.name ? {
-            name: String(src.attachment.name),
-            type: String(src.attachment.type || ''),
-            size: Number(src.attachment.size) || 0,
-            data: typeof src.attachment.data === 'string' ? src.attachment.data : ''
-        } : null;
+        out.attachment = normalizeAttachment(src.attachment);
         out.frequency = freqByKey(src.frequency) ? src.frequency : '';
         out.people = toNumOrNull(src.people);
         out.hours = toNumOrNull(src.hours);
@@ -276,6 +301,8 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
                 if (hasValue(src.specific[q])) out.specific[q] = String(src.specific[q]);
             });
         }
+        out.inputs = normalizeFlowItems(src.inputs, '');
+        out.outputs = normalizeFlowItems(src.outputs, '');
         out.updatedAt = typeof src.updatedAt === 'string' ? src.updatedAt : nowIso();
         return out;
     }
@@ -368,11 +395,30 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         });
         if (Object.keys(rec.factors).length > 0) {
             rec.score = computeAssessment(rec.factors);
+        } else {
+            rec.score = null;
         }
         rec.tools = Array.from(new Set((rec.tools || []).filter(t => toolByKey(t))));
         rec.specific = rec.specific || {};
         Object.keys(rec.specific).forEach(q => {
             if (!hasValue(rec.specific[q])) delete rec.specific[q];
+        });
+        ['inputs','outputs'].forEach(kind => {
+            const arr = Array.isArray(rec[kind]) ? rec[kind] : [];
+            const seen = new Set();
+            rec[kind] = [];
+            arr.forEach(item => {
+                const deptId = String(item && (item.deptId || item.deptKey) || '').trim();
+                if (!deptId || !deptByKey(deptId)) return;
+                const stageId = String(item && item.stageId || '').trim();
+                const normStage = stageByKey(stageId) ? stageId : '';
+                const uniq = deptId + '::' + normStage;
+                if (seen.has(uniq)) return;
+                seen.add(uniq);
+                const info = typeof item.info === 'string' ? item.info : '';
+                const attachment = normalizeAttachment(item.attachment);
+                rec[kind].push({ deptId, stageId: normStage, info, attachment });
+            });
         });
         if (!hasData(rec)) { delete surveyData[key]; return; }
         rec.updatedAt = nowIso();
@@ -423,7 +469,9 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         query: '',
         hideUnfilled: false,
         selectedKey: null,
-        mode: 'fill'
+        mode: 'fill',
+        showAllLinks: false,
+        hoveredKey: null
     };
     let cellEls = [];
     let toastTimer = null;
@@ -436,6 +484,8 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
     const heatmapWrapper = document.getElementById('heatmapWrapper');
     const heatmapContainer = document.getElementById('heatmapContainer');
     const panelResizer = document.getElementById('panelResizer');
+    const leftResizer = document.getElementById('leftResizer');
+    const sidebarEl = document.querySelector('.sidebar');
     const detailPanel = document.getElementById('detailPanel');
     const detailEmpty = document.getElementById('detailEmpty');
     const detailContent = document.getElementById('detailContent');
@@ -448,6 +498,8 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
     const toastEl = document.getElementById('toast');
     const searchInput = document.getElementById('searchInput');
     const hideNoDataEl = document.getElementById('hideNoData');
+    const showAllLinksEl = document.getElementById('showAllLinks');
+    const connStatsEl = document.getElementById('connStats');
     const resetBtn = document.getElementById('resetBtn');
     const exportBtn = document.getElementById('exportBtn');
     const importBtn = document.getElementById('importBtn');
@@ -572,6 +624,204 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
 
     function applyFilters() {
         cellEls.forEach(applyCellFilters);
+        scheduleRenderConnections();
+    }
+
+    // ============================================================
+    // CONNECTIONS
+    // ============================================================
+    function flowItems(rec, kind) {
+        if (!rec) return [];
+        const arr = kind === 'input' ? rec.inputs : rec.outputs;
+        return Array.isArray(arr) ? arr : [];
+    }
+
+    function getConnections() {
+        const edges = [];
+        const seen = new Set();
+        stages.forEach(stage => {
+            departments.forEach(dept => {
+                const key = keyOf(stage.key, dept.key);
+                const rec = surveyData[key];
+                if (!rec) return;
+                flowItems(rec, 'output').forEach(item => {
+                    const targetDept = deptByKey(String(item.deptId));
+                    const targetStage = stageByKey(String(item.stageId)) || stage;
+                    if (!targetDept || !targetStage) return;
+                    const toKey = keyOf(targetStage.key, targetDept.key);
+                    if (toKey === key) return;
+                    const id = key + '=>' + toKey + '|out|' + String(item.deptId) + '|' + String(item.stageId || '');
+                    if (seen.has(id)) return;
+                    seen.add(id);
+                    edges.push({
+                        fromKey: key, toKey: toKey,
+                        kind: 'output',
+                        label: hasValue(item.info) ? item.info : 'Выход',
+                        deptName: targetDept.name,
+                        fromDept: dept.name,
+                        toDept: targetDept.name,
+                        toStageName: targetStage.name
+                    });
+                });
+                flowItems(rec, 'input').forEach(item => {
+                    const sourceDept = deptByKey(String(item.deptId));
+                    const sourceStage = stageByKey(String(item.stageId)) || stage;
+                    if (!sourceDept || !sourceStage) return;
+                    const fromKey = keyOf(sourceStage.key, sourceDept.key);
+                    if (fromKey === key) return;
+                    const id = fromKey + '=>' + key + '|in|' + String(item.deptId) + '|' + String(item.stageId || '');
+                    if (seen.has(id)) return;
+                    seen.add(id);
+                    edges.push({
+                        fromKey: fromKey, toKey: key,
+                        kind: 'input',
+                        label: hasValue(item.info) ? item.info : 'Вход',
+                        deptName: sourceDept.name,
+                        fromDept: sourceDept.name,
+                        toDept: dept.name,
+                        fromStageName: sourceStage.name
+                    });
+                });
+            });
+        });
+        return edges;
+    }
+
+    function ensureConnectionsOverlay() {
+        let svg = heatmapWrapper.querySelector('#connectionsOverlay');
+        if (!svg) {
+            svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('id', 'connectionsOverlay');
+            svg.classList.add('connections-overlay');
+            heatmapWrapper.appendChild(svg);
+        }
+        return svg;
+    }
+
+    function clearConnectionHighlights() {
+        cellEls.forEach(c => c.classList.remove('conn-focus', 'conn-dim', 'conn-input', 'conn-output'));
+    }
+
+    function updateConnStats(edges, visibleOnly) {
+        if (!connStatsEl) return;
+        const show = state.mode === 'view' && (state.showAllLinks || !!state.hoveredKey);
+        connStatsEl.hidden = !show;
+        if (!show) { connStatsEl.innerHTML = ''; return; }
+        const visibleKeys = new Set(cellEls.filter(c => !c.classList.contains('is-hidden')).map(c => keyOf(c.dataset.stage, c.dataset.dept)));
+        const relevant = edges.filter(e => visibleKeys.has(e.fromKey) && visibleKeys.has(e.toKey));
+        const nodes = new Set();
+        relevant.forEach(e => { nodes.add(e.fromKey); nodes.add(e.toKey); });
+        const totalVisible = visibleKeys.size;
+        const label = state.showAllLinks ? 'Все связи' : 'Связи карточки';
+        connStatsEl.innerHTML = '<span>' + label + ':</span><span>элементов <b>' + (state.showAllLinks ? totalVisible : nodes.size) + '</b></span><span>связей <b>' + relevant.length + '</b></span>';
+    }
+
+    function renderConnections() {
+        const svg = ensureConnectionsOverlay();
+        const w = Math.max(heatmapWrapper.scrollWidth, heatmapWrapper.clientWidth);
+        const h = Math.max(heatmapWrapper.scrollHeight, heatmapWrapper.clientHeight);
+        svg.setAttribute('width', w);
+        svg.setAttribute('height', h);
+        svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+        while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+        clearConnectionHighlights();
+
+        const showAll = state.mode === 'view' && state.showAllLinks;
+        const focusKey = (state.mode === 'view' && state.hoveredKey) ? state.hoveredKey : null;
+        const allEdges = getConnections();
+        updateConnStats(allEdges);
+
+        if (!showAll && !focusKey) return;
+
+        const edges = allEdges.filter(e => {
+            const fromCell = getCellByKey(e.fromKey);
+            const toCell = getCellByKey(e.toKey);
+            if (!fromCell || !toCell) return false;
+            if (fromCell.classList.contains('is-hidden') || toCell.classList.contains('is-hidden')) return false;
+            if (showAll) return true;
+            return e.fromKey === focusKey || e.toKey === focusKey;
+        });
+
+        if (focusKey) {
+            const focusCell = getCellByKey(focusKey);
+            if (focusCell) focusCell.classList.add('conn-focus');
+            const connected = new Set([focusKey]);
+            edges.forEach(e => { connected.add(e.fromKey); connected.add(e.toKey); });
+            cellEls.forEach(c => {
+                const k = keyOf(c.dataset.stage, c.dataset.dept);
+                if (!connected.has(k)) c.classList.add('conn-dim');
+            });
+            edges.forEach(e => {
+                if (e.toKey === focusKey) { const c = getCellByKey(e.fromKey); if (c) c.classList.add('conn-input'); }
+                if (e.fromKey === focusKey) { const c = getCellByKey(e.toKey); if (c) c.classList.add('conn-output'); }
+            });
+        }
+
+        const wrapRect = heatmapWrapper.getBoundingClientRect();
+        const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+        defs.innerHTML = '<marker id="arrow-out" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#d4a34a"></path></marker>'
+            + '<marker id="arrow-in" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" fill="#2a7de1"></path></marker>';
+        svg.appendChild(defs);
+
+        edges.forEach((e, idx) => {
+            const fromCell = getCellByKey(e.fromKey);
+            const toCell = getCellByKey(e.toKey);
+            if (!fromCell || !toCell) return;
+            const a = fromCell.getBoundingClientRect();
+            const b = toCell.getBoundingClientRect();
+            const x1 = a.left - wrapRect.left + a.width / 2;
+            const y1 = a.top - wrapRect.top + a.height / 2;
+            const x2 = b.left - wrapRect.left + b.width / 2;
+            const y2 = b.top - wrapRect.top + b.height / 2;
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const curve = Math.min(120, Math.max(30, Math.abs(dx) * 0.25, Math.abs(dy) * 0.25));
+            const cx1 = x1 + dx * 0.25;
+            const cy1 = y1 - curve;
+            const cx2 = x1 + dx * 0.75;
+            const cy2 = y2 - curve;
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', 'M ' + x1 + ' ' + y1 + ' C ' + cx1 + ' ' + cy1 + ', ' + cx2 + ' ' + cy2 + ', ' + x2 + ' ' + y2);
+            path.setAttribute('class', 'connection-path ' + (e.kind === 'input' ? 'input' : 'output'));
+            path.setAttribute('marker-end', e.kind === 'input' ? 'url(#arrow-in)' : 'url(#arrow-out)');
+            path.setAttribute('data-from', e.fromKey);
+            path.setAttribute('data-to', e.toKey);
+            const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+            title.textContent = e.fromDept + ' → ' + e.toDept + ': ' + e.label;
+            path.appendChild(title);
+            svg.appendChild(path);
+
+            if (edges.length <= 40) {
+                const mx = (x1 + x2) / 2;
+                const my = (y1 + y2) / 2 - curve * 0.5 - 4;
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', mx);
+                text.setAttribute('y', my);
+                text.setAttribute('text-anchor', 'middle');
+                text.setAttribute('class', 'connection-label');
+                const t = (e.label || '').length > 28 ? (e.label.slice(0, 27) + '…') : (e.label || '');
+                text.textContent = t;
+                svg.appendChild(text);
+            }
+        });
+    }
+
+    let connRenderTimer = null;
+    function scheduleRenderConnections() {
+        clearTimeout(connRenderTimer);
+        connRenderTimer = setTimeout(renderConnections, 30);
+    }
+
+    function onCellHover(key) {
+        if (state.mode !== 'view' || state.showAllLinks) return;
+        state.hoveredKey = key;
+        renderConnections();
+    }
+    function onCellLeave(key) {
+        if (state.hoveredKey !== key) return;
+        state.hoveredKey = null;
+        renderConnections();
     }
 
     function renderGrid() {
@@ -589,7 +839,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         depts.forEach(d => {
             const h = document.createElement('div');
             h.className = 'col-header';
-            h.innerHTML = '<i class="fas ' + d.icon + '"></i><span>' + d.name + '</span><span class="ch-sub">' + d.sub + '</span>';
+            h.innerHTML = '<i class="fas ' + d.icon + '"></i><span>' + esc(d.name) + '</span><span class="ch-sub">' + esc(d.sub) + '</span>';
             colHeaders.appendChild(h);
         });
 
@@ -601,9 +851,9 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
             const rh = document.createElement('div');
             rh.className = 'row-header';
             rh.dataset.stageKey = stage.key;
-            rh.innerHTML = '<i class="fas ' + stage.icon + '"></i>'
-                + '<span>' + stage.name + '</span>'
-                + '<div class="row-sub">' + stage.sub + '</div>'
+            rh.innerHTML = '<i class="fas ' + esc(stage.icon) + '"></i>'
+                + '<span>' + esc(stage.name) + '</span>'
+                + '<div class="row-sub">' + esc(stage.sub) + '</div>'
                 + '<div class="row-avg">Заполнено: ' + st.filled + ' из ' + departments.length + '</div>';
             heatmapGrid.appendChild(rh);
 
@@ -624,6 +874,8 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
                 cell.addEventListener('click', function() {
                     selectCell(key);
                 });
+                cell.addEventListener('mouseenter', function() { onCellHover(key); });
+                cell.addEventListener('mouseleave', function() { onCellLeave(key); });
                 heatmapGrid.appendChild(cell);
                 cellEls.push(cell);
             });
@@ -635,6 +887,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
             else clearSelection();
         }
         applyFilters();
+        scheduleRenderConnections();
     }
 
     function getCellByKey(key) {
@@ -755,8 +1008,13 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         modeSwitchEl.querySelectorAll('[data-mode]').forEach(b => {
             b.classList.toggle('active', b.dataset.mode === mode);
         });
+        if (mode !== 'view') { state.hoveredKey = null; }
+        const wrap = document.getElementById('showAllLinksWrap');
+        if (wrap) wrap.style.display = mode === 'view' ? '' : 'none';
+        if (mode !== 'view' && connStatsEl) connStatsEl.hidden = true;
         updateEmptyHint();
         if (state.selectedKey) renderDetailForKey(state.selectedKey);
+        scheduleRenderConnections();
     }
 
     function selectCell(key) {
@@ -861,7 +1119,16 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
             ? answered.map(q => '<div class="kv" style="margin-bottom:7px"><span>' + esc(q.label) + '</span><b>' + esc(rec.specific[q.id]) + '</b></div>').join('')
             : '<p class="detail-text">Ответы не заполнены</p>';
 
-        html += '<div class="detail-section"><h4><i class="fas fa-calculator"></i> Оценка автоматизации</h4>'
+        html += '<div class="detail-section">'
+            + '<div class="assessment-blocks">'
+            + '<div class="assessment-block"><div class="assessment-head"><span class="assessment-title"><i class="fas fa-right-to-bracket" style="color:var(--accent);margin-right:6px"></i>Вход</span><span class="assessment-weight">Что поступает</span></div>'
+            + '<div class="assessment-question">Данные/материалы, которые поступают на этот этап.</div>'
+            + flowReadHtml(rec, 'input', stage) + '</div>'
+            + '<div class="assessment-block"><div class="assessment-head"><span class="assessment-title"><i class="fas fa-right-from-bracket" style="color:var(--accent);margin-right:6px"></i>Выход</span><span class="assessment-weight">Что передаётся</span></div>'
+            + '<div class="assessment-question">Результаты, которые передаются дальше.</div>'
+            + flowReadHtml(rec, 'output', stage) + '</div>'
+            + '</div></div>'
+            + '<div class="detail-section"><h4><i class="fas fa-calculator"></i> Оценка автоматизации</h4>'
             + '<div class="kv-grid">' + factorAnswersHtml(rec) + '</div></div>'
             + '<div class="detail-section"><h4><i class="fas fa-screwdriver-wrench"></i> Используемые инструменты</h4>' + toolsHtml + '</div>'
             + '<div class="detail-section"><h4><i class="fas fa-link"></i> Ссылка и файл</h4>' + linksHtml + '</div>'
@@ -876,6 +1143,29 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
             + '</div>';
 
         detailContent.innerHTML = html;
+    }
+
+    function flowReadHtml(rec, kind, stage) {
+        const items = flowItems(rec, kind);
+        if (!items.length) return '<p class="detail-text">Не указано</p>';
+        return items.map(item => {
+            const dep = deptByKey(String(item.deptId));
+            const st = stageByKey(String(item.stageId)) || stage;
+            const name = dep ? dep.name : 'Подразделение';
+            const info = hasValue(item.info) ? esc(item.info) : '<span style="color:#e88989">Информация не заполнена</span>';
+            let fileHtml = '';
+            if (item.attachment && item.attachment.name) {
+                if (item.attachment.data) {
+                    fileHtml = '<div class="flow-read-meta"><a href="' + item.attachment.data + '" download="' + esc(item.attachment.name) + '"><i class="fas fa-paperclip"></i> ' + esc(item.attachment.name) + '</a></div>';
+                } else {
+                    fileHtml = '<div class="flow-read-meta"><i class="fas fa-paperclip"></i> ' + esc(item.attachment.name) + '</div>';
+                }
+            }
+            return '<div class="flow-read-item">'
+                + '<div class="flow-read-head"><i class="fas ' + (kind === 'input' ? 'fa-right-to-bracket' : 'fa-right-from-bracket') + '"></i>' + esc(name) + '</div>'
+                + '<div class="flow-read-meta" style="margin-bottom:4px;color:#a0adbb"><i class="fas fa-diagram-project"></i> Этап: ' + esc(st ? st.name : '—') + '</div>'
+                + '<p>' + info + '</p>' + fileHtml + '</div>';
+        }).join('');
     }
 
     function questionField(q, rec) {
@@ -909,6 +1199,44 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
             + '<div class="radio-list">' + options + '</div></div>';
     }
 
+    function flowEditorHtml(rec, kind, stage) {
+        const items = flowItems(rec, kind);
+        const deptOptions = departments.map(d => '<option value="' + esc(d.key) + '">' + esc(d.name) + '</option>').join('');
+        const listHtml = items.length ? items.map((item, idx) => {
+            const dep = deptByKey(String(item.deptId));
+            const name = dep ? dep.name : 'Подразделение';
+            const info = typeof item.info === 'string' ? item.info : '';
+            const file = item.attachment;
+            const stageId = String(item.stageId || stage.key || '');
+            const stageOptions = stages.map(st =>
+                '<option value="' + esc(st.key) + '"' + (String(st.key) === stageId ? ' selected' : '') + '>' + esc(st.name) + '</option>'
+            ).join('');
+            const fileHtml = file && file.name
+                ? '<span class="flow-file-name" title="' + esc(file.name) + '"><i class="fas fa-paperclip"></i> ' + esc(file.name) + '</span>'
+                  + '<button type="button" class="link-btn danger" data-action="remove-flow-file" data-flow-kind="' + kind + '" data-flow-idx="' + idx + '">Удалить файл</button>'
+                : '<span class="flow-file-name">Файл/форма не прикреплены</span>';
+            return '<div class="flow-card" data-flow-kind="' + kind + '" data-flow-idx="' + idx + '">'
+                + '<div class="flow-card-head"><div class="flow-card-title"><i class="fas fa-building"></i>' + esc(name) + '</div>'
+                + '<button type="button" class="flow-remove" data-action="remove-flow" data-flow-kind="' + kind + '" data-flow-idx="' + idx + '" title="Убрать подразделение"><i class="fas fa-xmark"></i></button></div>'
+                + '<div class="form-group" style="margin-bottom:8px"><label class="field-label">Этап</label>'
+                + '<select class="form-select" data-flow-kind="' + kind + '" data-flow-idx="' + idx + '" data-flow-field="stageId"><option value="">Выберите этап...</option>' + stageOptions + '</select></div>'
+                + '<div class="form-group" style="margin-bottom:8px"><label class="field-label">' + (kind === 'input' ? 'Что поступает на вход' : 'Что передаётся на выход') + '</label>'
+                + '<textarea class="form-textarea" data-flow-kind="' + kind + '" data-flow-idx="' + idx + '" data-flow-field="info" placeholder="' + (kind === 'input' ? 'Опишите, что поступает от этого подразделения...' : 'Опишите, что передаётся этому подразделению...') + '">' + esc(info) + '</textarea></div>'
+                + '<div class="flow-file-row">'
+                + '<label class="file-btn"><i class="fas fa-paperclip"></i> ' + (file && file.name ? 'Заменить файл/форму' : 'Прикрепить файл/форму')
+                + '<input type="file" data-flow-kind="' + kind + '" data-flow-idx="' + idx + '" data-flow-file="1" hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.xls,.xlsx,.csv,.doc,.docx"></label>'
+                + fileHtml + '</div>'
+                + '</div>';
+        }).join('') : '<div class="flow-empty">Подразделения не выбраны.</div>';
+
+        return '<div class="flow-list" id="flow-' + kind + '-list">' + listHtml + '</div>'
+            + '<div class="flow-add-row">'
+            + '<select class="form-select" id="flow-' + kind + '-dept-select"><option value="">Подразделение...</option>' + deptOptions + '</select>'
+            + '<select class="form-select" id="flow-' + kind + '-stage-select"><option value="">Этап...</option>' + stages.map(st => '<option value="' + esc(st.key) + '"' + (String(st.key) === String(stage.key) ? ' selected' : '') + '>' + esc(st.name) + '</option>').join('') + '</select>'
+            + '<button type="button" class="btn-secondary" data-action="add-flow" data-flow-kind="' + kind + '"><i class="fas fa-plus"></i> Добавить</button>'
+            + '</div>';
+    }
+
     function renderForm(key, stage, dept) {
         const rec = surveyData[key] || emptyRecord();
         const qs = getSpecificQuestions(stage.key, dept.key);
@@ -938,6 +1266,15 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
 
         detailContent.innerHTML =
             detailHead(stage, dept, rec)
+            + '<div class="detail-section">'
+            + '<div class="assessment-blocks">'
+            + '<div class="assessment-block"><div class="assessment-head"><span class="assessment-title"><i class="fas fa-right-to-bracket" style="color:var(--accent);margin-right:6px"></i>Вход</span><span class="assessment-weight">Что поступает</span></div>'
+            + '<div class="assessment-question">Выберите этап и подразделения, от которых поступают данные/материалы. Для каждого обязательно укажите, что поступает.</div>'
+            + flowEditorHtml(rec, 'input', stage) + '</div>'
+            + '<div class="assessment-block"><div class="assessment-head"><span class="assessment-title"><i class="fas fa-right-from-bracket" style="color:var(--accent);margin-right:6px"></i>Выход</span><span class="assessment-weight">Что передаётся</span></div>'
+            + '<div class="assessment-question">Выберите этап и подразделения, которым передаётся результат. Для каждого обязательно укажите, что передаётся.</div>'
+            + flowEditorHtml(rec, 'output', stage) + '</div>'
+            + '</div></div>'
             + '<div class="detail-section">'
             + '<h4><i class="fas fa-calculator"></i> Оценка автоматизации</h4>'
             + '<div class="form-group"><label class="field-label">Итоговый уровень автоматизации</label>'
@@ -976,7 +1313,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
             + '<div class="form-note"><i class="fas fa-database"></i> Черновик автоматически сохраняется в localStorage. Итоговый уровень рассчитывается по формуле и тоже сохраняется.</div>'
             + '<div class="form-actions">'
             + '<button type="button" class="form-action danger" data-action="clear"><i class="fas fa-trash"></i> Очистить ячейку</button>'
-            + '<button type="button" class="form-action" data-action="close"><i class="fas fa-xmark"></i> Закрыть</button>'
+            + '<button type="button" class="form-action primary" data-action="save-close"><i class="fas fa-floppy-disk"></i> Сохранить</button>'
             + '</div>';
 
         updateAssessmentUI(rec);
@@ -1042,6 +1379,23 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
             updateStageStatsUI();
             updateKpis();
             updateSidebarCounts();
+            return;
+        }
+        if (el.dataset.flowField) {
+            const kind = el.dataset.flowKind === 'input' ? 'inputs' : 'outputs';
+            const idx = Number(el.dataset.flowIdx);
+            const arr = Array.isArray(rec[kind]) ? rec[kind] : [];
+            if (!arr[idx]) return;
+            const field = el.dataset.flowField;
+            if (field === 'stageId') arr[idx].stageId = el.value;
+            else arr[idx].info = el.value;
+            cleanUpRecord(key);
+            persist(key);
+            refreshCell(key);
+            updateStageStatsUI();
+            updateKpis();
+            updateSidebarCounts();
+            scheduleRenderConnections();
             return;
         }
         if (el.dataset.specific) {
@@ -1111,6 +1465,193 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         };
         reader.onerror = function() { toast('Не удалось прочитать файл'); };
         reader.readAsDataURL(file);
+    }
+
+    function addFlowItem(kind) {
+        const key = state.selectedKey;
+        if (!key) return;
+        const deptSelect = document.getElementById('flow-' + (kind === 'input' ? 'input' : 'output') + '-dept-select');
+        const stageSelect = document.getElementById('flow-' + (kind === 'input' ? 'input' : 'output') + '-stage-select');
+        const deptId = deptSelect ? String(deptSelect.value || '') : '';
+        const stageId = stageSelect ? String(stageSelect.value || '') : '';
+        if (!deptId) { toast('Выберите подразделение'); return; }
+        if (!stageId) { toast('Выберите этап'); return; }
+        const rec = ensureRecord(key);
+        const listName = kind === 'input' ? 'inputs' : 'outputs';
+        rec[listName] = Array.isArray(rec[listName]) ? rec[listName] : [];
+        if (rec[listName].some(i => String(i.deptId) === deptId && String(i.stageId || '') === stageId)) { toast('Эта связка этап+подразделение уже выбрана'); return; }
+        rec[listName].push({ deptId: deptId, stageId: stageId, info: '', attachment: null });
+        cleanUpRecord(key);
+        persist(key);
+        refreshCell(key);
+        updateStageStatsUI();
+        updateKpis();
+        updateSidebarCounts();
+        renderDetailForKey(key);
+        scheduleRenderConnections();
+    }
+
+    function removeFlowItem(kind, idx) {
+        const key = state.selectedKey;
+        if (!key) return;
+        const rec = ensureRecord(key);
+        const listName = kind === 'input' ? 'inputs' : 'outputs';
+        const arr = Array.isArray(rec[listName]) ? rec[listName] : [];
+        if (idx < 0 || idx >= arr.length) return;
+        arr.splice(idx, 1);
+        rec[listName] = arr;
+        cleanUpRecord(key);
+        persist(key);
+        refreshCell(key);
+        updateStageStatsUI();
+        updateKpis();
+        updateSidebarCounts();
+        renderDetailForKey(key);
+        scheduleRenderConnections();
+    }
+
+    function removeFlowFile(kind, idx) {
+        const key = state.selectedKey;
+        if (!key) return;
+        const rec = ensureRecord(key);
+        const listName = kind === 'input' ? 'inputs' : 'outputs';
+        const arr = Array.isArray(rec[listName]) ? rec[listName] : [];
+        if (!arr[idx]) return;
+        arr[idx].attachment = null;
+        cleanUpRecord(key);
+        persist(key);
+        refreshCell(key);
+        updateStageStatsUI();
+        updateKpis();
+        updateSidebarCounts();
+        renderDetailForKey(key);
+        scheduleRenderConnections();
+    }
+
+    function handleFlowFile(kind, idx, file) {
+        const key = state.selectedKey;
+        if (!key || !file) return;
+        if (file.size > MAX_ATTACHMENT) { toast('Файл больше 1.5 МБ — прикрепите ссылку на облако'); return; }
+        const reader = new FileReader();
+        reader.onload = function() {
+            const rec = ensureRecord(key);
+            const listName = kind === 'input' ? 'inputs' : 'outputs';
+            const arr = Array.isArray(rec[listName]) ? rec[listName] : [];
+            if (!arr[idx]) return;
+            arr[idx].attachment = {
+                name: file.name,
+                type: file.type || '',
+                size: file.size,
+                data: String(reader.result || '')
+            };
+            cleanUpRecord(key);
+            persist(key);
+            refreshCell(key);
+            updateStageStatsUI();
+            updateKpis();
+            updateSidebarCounts();
+            renderDetailForKey(key);
+            scheduleRenderConnections();
+            toast('Файл прикреплён');
+        };
+        reader.onerror = function() { toast('Не удалось прочитать файл'); };
+        reader.readAsDataURL(file);
+    }
+
+    function collectCurrentFormData() {
+        const key = state.selectedKey;
+        if (!key) return null;
+        const rec = ensureRecord(key);
+        rec.factors = rec.factors || {};
+        detailContent.querySelectorAll('[data-factor]').forEach(el => {
+            if (el.type === 'radio' && !el.checked) return;
+            const f = FACTOR_BY_ID[el.dataset.factor];
+            const v = Number(el.value);
+            if (f && f.options.some(o => o.value === v)) rec.factors[f.id] = v;
+        });
+        rec.tools = Array.from(detailContent.querySelectorAll('input[data-field="tools"]:checked')).map(x => x.value);
+        const linkEl = detailContent.querySelector('[data-field="link"]');
+        if (linkEl) rec.link = linkEl.value.trim();
+        const freqEl = detailContent.querySelector('[data-field="frequency"]');
+        if (freqEl) rec.frequency = freqEl.value || '';
+        const peopleEl = detailContent.querySelector('[data-field="people"]');
+        if (peopleEl) rec.people = toNumOrNull(peopleEl.value);
+        const hoursEl = detailContent.querySelector('[data-field="hours"]');
+        if (hoursEl) rec.hours = toNumOrNull(hoursEl.value);
+        const hoursUnitEl = detailContent.querySelector('[data-field="hoursUnit"]');
+        if (hoursUnitEl) rec.hoursUnit = hoursUnitEl.value === 'days' ? 'days' : 'hours';
+        const peakEl = detailContent.querySelector('[data-field="peak"]');
+        if (peakEl) rec.peak = peakEl.value;
+        const painsEl = detailContent.querySelector('[data-field="pains"]');
+        if (painsEl) rec.pains = painsEl.value;
+        const wishesEl = detailContent.querySelector('[data-field="wishes"]');
+        if (wishesEl) rec.wishes = wishesEl.value;
+        rec.specific = rec.specific || {};
+        detailContent.querySelectorAll('[data-specific]').forEach(el => { rec.specific[el.dataset.specific] = el.value; });
+        detailContent.querySelectorAll('[data-flow-field]').forEach(el => {
+            const kind = el.dataset.flowKind === 'input' ? 'inputs' : 'outputs';
+            const idx = Number(el.dataset.flowIdx);
+            const arr = Array.isArray(rec[kind]) ? rec[kind] : [];
+            if (!arr[idx]) return;
+            const field = el.dataset.flowField;
+            if (field === 'stageId') arr[idx].stageId = el.value;
+            else arr[idx].info = el.value;
+        });
+        return rec;
+    }
+
+    function validateFlows(rec) {
+        const missing = [];
+        (rec.inputs || []).forEach(it => {
+            const d = deptByKey(String(it.deptId));
+            const st = stageByKey(String(it.stageId));
+            if (!st) missing.push('Вход: выберите этап для ' + (d ? d.name : 'подразделения'));
+            if (!hasValue(it.info)) missing.push('Вход: заполните информацию (' + (st ? st.name + ' / ' : '') + (d ? d.name : 'подразделение') + ')');
+        });
+        (rec.outputs || []).forEach(it => {
+            const d = deptByKey(String(it.deptId));
+            const st = stageByKey(String(it.stageId));
+            if (!st) missing.push('Выход: выберите этап для ' + (d ? d.name : 'подразделения'));
+            if (!hasValue(it.info)) missing.push('Выход: заполните информацию (' + (st ? st.name + ' / ' : '') + (d ? d.name : 'подразделение') + ')');
+        });
+        return missing;
+    }
+
+    async function saveCurrentCard(closeAfter) {
+        const key = state.selectedKey;
+        if (!key) return;
+        const rec = collectCurrentFormData();
+        if (!rec) return;
+        const missing = validateFlows(rec);
+        if (missing.length) {
+            toast('Заполните информацию: ' + missing[0] + (missing.length > 1 ? (' (ещё ' + (missing.length - 1) + ')') : ''));
+            // keep data but don't lose it
+            cleanUpRecord(key);
+            persistLocal();
+            refreshCell(key);
+            updateStageStatsUI();
+            updateKpis();
+            updateSidebarCounts();
+            scheduleRenderConnections();
+            try { await saveAssessment(key); } catch (e) { /* keep local */ }
+            return;
+        }
+        cleanUpRecord(key);
+        persistLocal();
+        refreshCell(key);
+        updateStageStatsUI();
+        updateKpis();
+        updateSidebarCounts();
+        scheduleRenderConnections();
+        try {
+            await saveAssessment(key);
+            toast('Карточка сохранена');
+            if (closeAfter) clearSelection();
+            else renderDetailForKey(key);
+        } catch (e) {
+            toast('Ошибка сохранения: ' + (e && e.message ? e.message : 'сервер недоступен'));
+            renderDetailForKey(key);
+        }
     }
 
     // ============================================================
@@ -1186,7 +1727,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
 
     function openCrudModal(kind, item) {
         crudState = { kind, id: item ? item.id : null };
-        crudModalTitle.textContent = (item ? 'Редактировать ' : 'Добавить ') + (kind === 'dept' ? 'подразделение' : 'подпроцесс');
+        crudModalTitle.textContent = (item ? 'Редактировать ' : 'Добавить ') + (kind === 'dept' ? 'подразделение' : 'этап');
         crudName.value = item ? (item.name || '') : '';
         crudSub.value = item ? (item.sub || '') : '';
         crudIcon.value = item ? (item.icon || '') : (kind === 'dept' ? 'fa-building' : 'fa-circle');
@@ -1222,8 +1763,8 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         catch(e){ toast(e.message || 'Ошибка удаления'); }
     }
     async function deleteStage(s) {
-        if (!confirm('Удалить подпроцесс «' + s.name + '»? Данные оценок по нему будут удалены.')) return;
-        try { await apiJson('/stages/' + s.id, { method:'DELETE' }); await reloadAll(); toast('Подпроцесс удалён'); }
+        if (!confirm('Удалить этап «' + s.name + '»? Данные оценок по нему будут удалены.')) return;
+        try { await apiJson('/stages/' + s.id, { method:'DELETE' }); await reloadAll(); toast('Этап удалён'); }
         catch(e){ toast(e.message || 'Ошибка удаления'); }
     }
 
@@ -1286,7 +1827,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
     }
 
     // ============================================================
-    // РАЗМЕР ПАНЕЛИ
+    // РАЗМЕР ПАНЕЛЕЙ
     // ============================================================
     const PANEL_WIDTH_KEY = 'ums_heatmap_panel_width';
     const PANEL_MIN_WIDTH = 300;
@@ -1351,6 +1892,69 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         if (Math.abs(clamped - current) > 1) applyPanelWidth(clamped, false);
     });
 
+    // Left sidebar resizer
+    const LEFT_PANEL_KEY = 'ums_heatmap_left_panel_width';
+    const LEFT_MIN = 260;
+    const LEFT_MAX = 620;
+    function clampLeftWidth(width) {
+        const viewportMax = Math.max(LEFT_MIN, Math.min(LEFT_MAX, window.innerWidth - 520));
+        return Math.max(LEFT_MIN, Math.min(viewportMax, Math.round(width)));
+    }
+    function applyLeftWidth(width, save) {
+        if (!sidebarEl) return 340;
+        const w = clampLeftWidth(width);
+        sidebarEl.style.width = w + 'px';
+        sidebarEl.style.flexBasis = w + 'px';
+        if (save) { try { localStorage.setItem(LEFT_PANEL_KEY, String(w)); } catch (e) {} }
+        return w;
+    }
+    (function restoreLeftWidth() {
+        try {
+            const saved = Number(localStorage.getItem(LEFT_PANEL_KEY));
+            if (isFinite(saved) && saved > 0) applyLeftWidth(saved, false);
+            else applyLeftWidth(340, false);
+        } catch (e) { applyLeftWidth(340, false); }
+    })();
+
+    let leftResizeState = null;
+    if (leftResizer && sidebarEl) {
+        leftResizer.addEventListener('pointerdown', function(e) {
+            if (e.button !== 0) return;
+            leftResizeState = { startX: e.clientX, startWidth: sidebarEl.getBoundingClientRect().width };
+            document.body.classList.add('is-resizing');
+            try { leftResizer.setPointerCapture(e.pointerId); } catch (err) {}
+            e.preventDefault();
+        });
+        leftResizer.addEventListener('pointermove', function(e) {
+            if (!leftResizeState) return;
+            applyLeftWidth(leftResizeState.startWidth + (e.clientX - leftResizeState.startX), false);
+        });
+        function finishLeftResize(e) {
+            if (!leftResizeState) return;
+            leftResizeState = null;
+            document.body.classList.remove('is-resizing');
+            applyLeftWidth(sidebarEl.getBoundingClientRect().width, true);
+            try { leftResizer.releasePointerCapture(e.pointerId); } catch (err) {}
+            scheduleRenderConnections();
+        }
+        leftResizer.addEventListener('pointerup', finishLeftResize);
+        leftResizer.addEventListener('pointercancel', finishLeftResize);
+        leftResizer.addEventListener('dblclick', function() { applyLeftWidth(340, true); scheduleRenderConnections(); });
+        leftResizer.addEventListener('keydown', function(e) {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            const delta = e.key === 'ArrowRight' ? 20 : -20;
+            applyLeftWidth(sidebarEl.getBoundingClientRect().width + delta, true);
+            scheduleRenderConnections();
+        });
+        window.addEventListener('resize', function() {
+            if (leftResizeState) return;
+            const current = sidebarEl.getBoundingClientRect().width;
+            const clamped = clampLeftWidth(current);
+            if (Math.abs(clamped - current) > 1) applyLeftWidth(clamped, false);
+        });
+    }
+
     // ============================================================
     // СОБЫТИЯ
     // ============================================================
@@ -1360,7 +1964,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
     });
 
     detailContent.addEventListener('input', function(e) {
-        const el = e.target.closest('[data-field],[data-specific],[data-factor]');
+        const el = e.target.closest('[data-field],[data-specific],[data-factor],[data-flow-field]');
         if (!el || !state.selectedKey) return;
         if (el.type === 'file') return;
         commitDetailField(el);
@@ -1372,7 +1976,13 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
             handleFile(file);
             return;
         }
-        const el = e.target.closest('[data-field],[data-specific],[data-factor]');
+        const flowFile = e.target.closest('[data-flow-file]');
+        if (flowFile) {
+            const file = flowFile.files && flowFile.files[0];
+            handleFlowFile(flowFile.dataset.flowKind, Number(flowFile.dataset.flowIdx), file);
+            return;
+        }
+        const el = e.target.closest('[data-field],[data-specific],[data-factor],[data-flow-field]');
         if (!el || !state.selectedKey) return;
         commitDetailField(el);
     });
@@ -1382,6 +1992,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         if (actionEl) {
             const action = actionEl.dataset.action;
             if (action === 'edit') { setMode('fill'); return; }
+            if (action === 'save-close') { saveCurrentCard(true); return; }
             if (action === 'close') { clearSelection(); return; }
             if (action === 'clear') {
                 if (!state.selectedKey) return;
@@ -1393,6 +2004,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
                 updateKpis();
                 updateSidebarCounts();
                 renderDetailForKey(state.selectedKey);
+                scheduleRenderConnections();
                 toast('Данные ячейки очищены');
                 return;
             }
@@ -1411,6 +2023,18 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
                 toast('Файл удалён');
                 return;
             }
+            if (action === 'add-flow') {
+                addFlowItem(actionEl.dataset.flowKind);
+                return;
+            }
+            if (action === 'remove-flow') {
+                removeFlowItem(actionEl.dataset.flowKind, Number(actionEl.dataset.flowIdx));
+                return;
+            }
+            if (action === 'remove-flow-file') {
+                removeFlowFile(actionEl.dataset.flowKind, Number(actionEl.dataset.flowIdx));
+                return;
+            }
         }
 
     });
@@ -1423,6 +2047,21 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
     hideNoDataEl.addEventListener('change', function() {
         state.hideUnfilled = this.checked;
         applyFilters();
+        scheduleRenderConnections();
+    });
+
+    if (showAllLinksEl) {
+        showAllLinksEl.addEventListener('change', function() {
+            state.showAllLinks = this.checked;
+            if (state.showAllLinks) state.hoveredKey = null;
+            renderConnections();
+        });
+    }
+
+    heatmapContainer.addEventListener('scroll', scheduleRenderConnections);
+    window.addEventListener('resize', scheduleRenderConnections);
+    heatmapGrid.addEventListener('mouseleave', function() {
+        if (state.hoveredKey) { state.hoveredKey = null; renderConnections(); }
     });
 
     resetBtn.addEventListener('click', function() {
@@ -1432,6 +2071,9 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         state.visibleDepts = new Set(departments.map(d => d.key));
         searchInput.value = '';
         hideNoDataEl.checked = false;
+        if (showAllLinksEl) showAllLinksEl.checked = false;
+        state.showAllLinks = false;
+        state.hoveredKey = null;
         document.querySelectorAll('[data-level-key]').forEach(el => el.classList.remove('active'));
         document.querySelectorAll('#stageNav .nav-item').forEach(el => el.classList.remove('active'));
         clearSelection();
@@ -1454,9 +2096,7 @@ if (window.__umsBootedScript) { /* already initialized */ } else { window.__umsB
         this.value = '';
     });
 
-    document.querySelectorAll('#legendBar [data-level-key]').forEach(el => {
-        el.addEventListener('click', function() { setLevel(this.dataset.levelKey); });
-    });
+
 
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') clearSelection();
